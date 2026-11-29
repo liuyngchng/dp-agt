@@ -100,11 +100,11 @@ runner:
   # 两者独立配置、不会互相校验；不一致会导致控制面超额派发或浪费槽位。
   addresses:
     - name: runner-1
-      addr: https://192.168.1.11:21001     # 示例：runner 服务器 A
-      capacity: 5
+      addr: https://dp-agt-runner1-runner-1:21001     # 示例：runner 服务器 A
+      capacity: 8
     - name: runner-2
-      addr: https://192.168.1.12:21002     # 示例：runner 服务器 B
-      capacity: 5
+      addr: https://dp-agt-runner2-runner-1:21002     # 示例：runner 服务器 B
+      capacity: 8
 
 # ---- 数据目录（可选，默认程序运行目录下的 data/） ----
 # data_dir: "/app/data"
