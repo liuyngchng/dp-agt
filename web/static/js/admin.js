@@ -1646,6 +1646,23 @@ async function clearDataTable(tableId, label, count) {
 
 // ==== task_logs 异步导出 CSV ====
 
+// 时间选择器：日历 + 时间，显示 YYYY-MM-DD HH:mm:ss（24 小时制），可手动输入，带「确定」按钮
+function initExportDatepickers() {
+    if (!window.flatpickr) return;
+    const opts = {
+        locale: 'zh',
+        enableTime: true,
+        enableSeconds: true,
+        time_24hr: true,
+        dateFormat: 'Y-m-d H:i:S',
+        allowInput: true,
+        plugins: [new window.confirmDatePlugin({ confirmText: '确定 ' })],
+    };
+    window.flatpickr('#exportStart', opts);
+    window.flatpickr('#exportEnd', opts);
+}
+initExportDatepickers();
+
 function createTaskLogExport() {
     const startRaw = document.getElementById('exportStart').value;
     const endRaw = document.getElementById('exportEnd').value;
