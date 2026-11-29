@@ -47,12 +47,10 @@
 
   <!-- ── 外部 → 控制面 ── -->
   <path d="M205 111 H250 V180 H295" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
-  <rect x="212" y="130" width="76" height="16" rx="3" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.5"/>
-  <text x="250" y="142" text-anchor="middle" fill="#4b6cb7" font-size="9.5" font-weight="600">:20001 HTTPS</text>
+  <text x="250" y="142" text-anchor="middle" fill="#4b6cb7" font-size="9.5" font-weight="600" paint-order="stroke" stroke="#fafbfc" stroke-width="3" stroke-linejoin="round">:20001</text>
 
   <path d="M205 199 H250 V210 H295" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
-  <rect x="212" y="190" width="76" height="16" rx="3" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.5"/>
-  <text x="250" y="202" text-anchor="middle" fill="#4b6cb7" font-size="9.5" font-weight="600">:20001 HTTPS</text>
+  <text x="250" y="202" text-anchor="middle" fill="#4b6cb7" font-size="9.5" font-weight="600" paint-order="stroke" stroke="#fafbfc" stroke-width="3" stroke-linejoin="round">:20001</text>
 
   <!-- ── 控制面（单一节点） ── -->
   <g filter="url(#sh)">
@@ -117,14 +115,12 @@
 
   <!-- ── 控制面 → runner ── -->
   <path d="M560 150 H572 V140 H630" fill="none" stroke="#4b6cb7" stroke-width="1.8" marker-end="url(#arr-b)"/>
-  <rect x="525" y="130" width="94" height="22" rx="4" fill="#eef2fb" stroke="#b8c7e0" stroke-width="0.8"/>
-  <text x="572" y="140" text-anchor="middle" fill="#4b6cb7" font-size="9" font-weight="600">:21001 HTTPS / Bearer</text>
-  <text x="572" y="150" text-anchor="middle" fill="#94a3b8" font-size="8">任务派发 / 心跳</text>
+  <text x="572" y="140" text-anchor="middle" fill="#4b6cb7" font-size="9" font-weight="600" paint-order="stroke" stroke="#fafbfc" stroke-width="3" stroke-linejoin="round">:21001</text>
+  <text x="572" y="150" text-anchor="middle" fill="#94a3b8" font-size="8" paint-order="stroke" stroke="#fafbfc" stroke-width="3" stroke-linejoin="round">任务派发 / 心跳</text>
 
   <path d="M560 280 H573 V290 H630" fill="none" stroke="#4b6cb7" stroke-width="1.8" marker-end="url(#arr-b)"/>
-  <rect x="526" y="268" width="94" height="22" rx="4" fill="#eef2fb" stroke="#b8c7e0" stroke-width="0.8"/>
-  <text x="573" y="278" text-anchor="middle" fill="#4b6cb7" font-size="9" font-weight="600">:21002 HTTPS / Bearer</text>
-  <text x="573" y="288" text-anchor="middle" fill="#94a3b8" font-size="8">任务派发 / 心跳</text>
+  <text x="573" y="278" text-anchor="middle" fill="#4b6cb7" font-size="9" font-weight="600" paint-order="stroke" stroke="#fafbfc" stroke-width="3" stroke-linejoin="round">:21002</text>
+  <text x="573" y="288" text-anchor="middle" fill="#94a3b8" font-size="8" paint-order="stroke" stroke="#fafbfc" stroke-width="3" stroke-linejoin="round">任务派发 / 心跳</text>
 
   <!-- ── 分隔线 ── -->
   <line x1="20" y1="380" x2="1040" y2="380" stroke="#e2e8f0" stroke-width="1.5"/>
