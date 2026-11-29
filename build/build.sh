@@ -89,6 +89,15 @@ if [[ -n "$HTTP_PROXY_VAL" || -n "$HTTPS_PROXY_VAL" ]]; then
 fi
 echo ""
 
+# ---- 清理根目录历史导出产物（docker build 前，避免大 tar 进入 build context） ----
+# 只删项目根目录一层（-maxdepth 1）。子目录里的依赖包（deploy/node-*.tar.xz 等
+# Dockerfile 需要）不受影响。
+echo "[prebuild] 清理根目录历史导出产物 (*.tar / *.tar.gz)"
+find "$PROJECT_ROOT" -maxdepth 1 -type f \
+  \( -name '*.tar' -o -name '*.tar.gz' \) \
+  -delete -print || true
+echo ""
+
 # ---- Docker build args (ARG, not ENV — 不写入最终镜像) ----
 DOCKER_BUILD_ARGS=()
 if [[ -n "$HTTP_PROXY_VAL" || -n "$HTTPS_PROXY_VAL" ]]; then

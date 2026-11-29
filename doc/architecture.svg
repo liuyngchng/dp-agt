@@ -57,13 +57,11 @@
   <text x="112" y="204" text-anchor="middle" fill="#64748b" font-size="10.5">Web 管理后台</text>
 
   <!-- 接入层 → 控制面 -->
-  <polyline points="205,111 245,111 245,130 295,130" stroke="#64748b" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
-  <rect x="212" y="122" width="76" height="16" rx="3" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.5"/>
-  <text x="250" y="134" text-anchor="middle" fill="#4b6cb7" font-size="9.5" font-weight="600">任务提交 · 查询</text>
+  <line x1="205" y1="111" x2="295" y2="111" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="250" y="103" text-anchor="middle" fill="#4b6cb7" font-size="9.5" font-weight="600">任务提交 · 查询</text>
 
-  <polyline points="205,193 245,193 245,170 295,170" stroke="#64748b" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
-  <rect x="212" y="182" width="76" height="16" rx="3" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.5"/>
-  <text x="250" y="194" text-anchor="middle" fill="#4b6cb7" font-size="9.5" font-weight="600">管理操作 · 认证</text>
+  <line x1="205" y1="193" x2="295" y2="193" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="250" y="185" text-anchor="middle" fill="#4b6cb7" font-size="9.5" font-weight="600">管理操作 · 认证</text>
 
   <!-- ══ 控制面 ══ -->
   <g filter="url(#sh)">
@@ -125,10 +123,9 @@
   <text x="734" y="220" fill="#94a3b8" font-size="10">本地临时工作目录，重启丢弃</text>
 
   <!-- 控制面 → runner -->
-  <polyline points="625,160 672,160 672,155 720,155" stroke="#4b6cb7" stroke-width="1.8" fill="none" marker-end="url(#arr-b)"/>
-  <rect x="630" y="138" width="96" height="26" rx="4" fill="#eef2fb" stroke="#b8c7e0" stroke-width="0.8"/>
-  <text x="678" y="149" text-anchor="middle" fill="#4b6cb7" font-size="9" font-weight="600">任务派发 · 流式消息</text>
-  <text x="678" y="158" text-anchor="middle" fill="#94a3b8" font-size="8">心跳 · 会话亲和</text>
+  <line x1="625" y1="174" x2="720" y2="174" stroke="#4b6cb7" stroke-width="1.8" marker-end="url(#arr-b)"/>
+  <text x="672" y="156" text-anchor="middle" fill="#4b6cb7" font-size="9" font-weight="600">任务派发 · 流式消息</text>
+  <text x="672" y="167" text-anchor="middle" fill="#94a3b8" font-size="8">心跳 · 会话亲和</text>
 
   <!-- runner 出站 -->
   <line x1="880" y1="230" x2="880" y2="400" stroke="#94a3b8" stroke-width="1.5"/>
