@@ -196,11 +196,36 @@ echo "=== 清理 dangling 镜像 ==="
 docker image prune -f --filter "dangling=true" || true
 docker builder prune -f --max-storage 2GB || true
 
+# ---- Export image to tar + tar.gz ----
+# 输出到项目根目录，命名：dp-agt.<version>.<timestamp>.tar(.gz)
+TAR_BASENAME="${IMAGE_NAME}.${TAG_VERSION}"
+TAR_OUT_DIR="$PROJECT_ROOT"
+EXPORT_TS="$(date +%Y%m%d%H%M%S)"
+TAR_FILE="$TAR_OUT_DIR/${TAR_BASENAME}.${EXPORT_TS}.tar"
+TAR_GZ_FILE="${TAR_FILE}.gz"
+
+echo ""
+echo "=== 导出 Docker 镜像 ==="
+echo "[export] 清理历史 docker image 导出文件 (${IMAGE_NAME}.*.tar / .tar.gz)"
+find "$TAR_OUT_DIR" -maxdepth 1 -type f \
+  \( -name "${IMAGE_NAME}.*.tar.gz" -o -name "${IMAGE_NAME}.*.tar" \) \
+  -delete -print || true
+
+echo "[export] docker save ${FULL_TAG} -> ${TAR_FILE}"
+docker save "${FULL_TAG}" -o "$TAR_FILE"
+ls -lh "$TAR_FILE"
+
+echo "[export] 生成 tar.gz"
+gzip -f "$TAR_FILE"
+ls -lh "$TAR_GZ_FILE"
+
 BUILD_ELAPSED=$(( $(date +%s) - BUILD_START ))
 echo "============================================"
 echo " Build complete: ${FULL_TAG}"
 printf " 总耗时: %dm %ds\n" $(( BUILD_ELAPSED / 60 )) $(( BUILD_ELAPSED % 60 ))
 echo "============================================"
+echo ""
+echo " 镜像归档: ${TAR_GZ_FILE}"
 echo ""
 echo "Run with:"
 echo ""
