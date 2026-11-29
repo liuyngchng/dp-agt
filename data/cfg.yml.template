@@ -96,8 +96,10 @@ runner:
   # runner 默认 HTTPS（自签证书，控制面客户端不校验）；如需 HTTP 设 RUNNER_USE_HTTPS=0
   # 修改此列表后需重启控制面生效
   #
-  # capacity 必须与该 runner 容器实际并发一致（环境变量 RUNNER_MAX_CONCURRENT，默认 5），
+  # capacity 必须与该 runner 容器实际并发一致（环境变量 RUNNER_MAX_CONCURRENT，默认 5）。
   # 两者独立配置、不会互相校验；不一致会导致控制面超额派发或浪费槽位。
+  # 控制面会通过心跳读取 runner 实际 capacity，若与这里的值不一致，
+  # 管理后台「运行监控」页会在该节点容量列标红告警。
   addresses:
     - name: runner-1
       addr: https://dp-agt-runner1-runner-1:21001     # 示例：runner 服务器 A

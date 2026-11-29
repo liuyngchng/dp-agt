@@ -340,10 +340,16 @@ async function loadMonitor() {
                     ? '<span style="color:#f9a825;font-weight:600;">' + escHtml(fmtAgo(lastHb)) + '（超时）</span>'
                     : escHtml(fmtAgo(lastHb)))
                 : '<span style="color:#999;">-</span>';
+            // 容量不一致告警：仅对在线且已上报过 /status 的 runner 提示
+            const capMismatch = up && r.reported_capacity != null && r.reported_capacity !== r.capacity;
+            const capCell = capMismatch
+                ? '<td class="col-num" style="color:#c62828;font-weight:600;" title="控制面配置 capacity=' + r.capacity
+                    + '，runner 实际 RUNNER_MAX_CONCURRENT=' + r.reported_capacity + '，二者不一致，请对齐">⚠ ' + r.capacity + '</td>'
+                : '<td class="col-num">' + r.capacity + '</td>';
             html += '<tr>'
                 + '<td class="col-status">' + statusDot(up, up ? '在线' : '离线') + ' ' + (up ? '在线' : '<span style="color:#c62828;">离线</span>') + '</td>'
                 + '<td class="col-node"><span class="node-name" title="' + escHtml(r.name + ' — ' + r.addr) + '">' + escHtml(r.name) + '</span></td>'
-                + '<td class="col-num">' + r.capacity + '</td>'
+                + capCell
                 + '<td class="col-num">' + r.running_count + '</td>'
                 + '<td class="col-num">' + r.assigned + '</td>'
                 + '<td class="col-num">' + r.free_slots + '</td>'

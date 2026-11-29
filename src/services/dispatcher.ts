@@ -24,6 +24,8 @@ const assigned = new Map<string, number>();
 const runningCount = new Map<string, number>();
 /** runnerId → 最近一次 /status 上报的 uptime_ms */
 const uptimeMs = new Map<string, number>();
+/** runnerId → 最近一次 /status 上报的 capacity（runner 实际 RUNNER_MAX_CONCURRENT） */
+const reportedCapacity = new Map<string, number>();
 
 export function initDispatcher(c: Config): void {
   cfg = c;
@@ -56,6 +58,7 @@ function startHeartbeat(): void {
         const st = await getRunnerStatus(r.addr, httpCfg);
         runningCount.set(r.id, st.running_count);
         uptimeMs.set(r.id, st.uptime_ms);
+        reportedCapacity.set(r.id, st.capacity);
         runnersStore.heartbeat(r.id);
       } catch (err) {
         log.warn({ runner: r.name, error: String(err) }, 'runner_heartbeat_failed');
@@ -167,6 +170,7 @@ export interface RunnerOverview {
   assigned: number;           // 控制面已派发未收尾的计数（内存态）
   busy: number;               // max(running_count, assigned)
   free_slots: number;         // max(0, capacity - busy)
+  reported_capacity: number | null; // runner 上报的真实 capacity（未心跳过为 null）
   last_heartbeat_ts: number | null;
   uptime_ms: number;          // runner 上报的启动时长
 }
@@ -187,6 +191,7 @@ export function getRunnersOverview(): RunnerOverview[] {
       assigned: assignedCountValue,
       busy,
       free_slots: Math.max(0, r.capacity - busy),
+      reported_capacity: reportedCapacity.get(r.id) ?? null,
       last_heartbeat_ts: r.last_heartbeat_ts,
       uptime_ms: uptimeMs.get(r.id) ?? 0,
     };
