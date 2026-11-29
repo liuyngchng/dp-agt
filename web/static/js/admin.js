@@ -1,6 +1,9 @@
 // === VERSION: 2025-07-17-debug-sessions ===
 const API = '/admin';
 
+// 当前用户是否管理员（由 /admin/nav 的 role 字段确定）
+let _isAdmin = false;
+
 // ============================================================
 // 全局 fetch 包装：统一处理 401 未登录 → 跳转登录页
 // ============================================================
@@ -50,6 +53,7 @@ async function initNav() {
         const json = await res.json();
         const tabs = json.data?.tabs || [];
         const defaultTab = json.data?.default_tab || 'audit';
+        _isAdmin = (json.data?.role === 1);
 
         const sidebar = document.getElementById('cfgSidebar');
         sidebar.innerHTML = tabs.map(t =>
@@ -83,8 +87,8 @@ async function initNav() {
         const defaultEl = sidebar.querySelector('[data-tab="' + defaultTab + '"]');
         if (defaultEl) defaultEl.click();
 
-        // 预加载访问路径→功能名映射，供任务/审计表格 tooltip 使用
-        refreshIfaceNameMap();
+        // 预加载访问路径→功能名映射（仅管理员；普通用户无 /admin/interfaces 权限）
+        if (_isAdmin) refreshIfaceNameMap();
     } catch (_) {}
 }
 
@@ -818,8 +822,8 @@ function renderTasksPage(list) {
         const viewBtn = sessionOpen
             ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="viewSession('${escHtml(t.session_id)}', '${taskId}', '${escHtml(t.status || '')}')" title="会话记录"><i class="fas fa-comments"></i></button>`
             : `<button class="cfg-btn-sm cfg-btn-icon" disabled title="${hasSession ? '会话已关闭' : '无会话记录'}"><i class="fas fa-comments"></i></button>`;
-        // 停止按钮：仅排队中/处理中可用
-        const canStop = t.status === 'pending' || t.status === 'processing';
+        // 停止按钮：仅管理员、且任务处于排队中/处理中时可用
+        const canStop = _isAdmin && (t.status === 'pending' || t.status === 'processing');
         const stopBtn = canStop
             ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-danger" onclick="event.stopPropagation();stopTask('${taskId}', '${escHtml(t.status || '')}')" title="停止任务" style="margin-left:4px;"><i class="fas fa-stop"></i></button>`
             : '';
@@ -1208,6 +1212,88 @@ function toggleTokenVisibility() {
     }
 }
 
+// ==== 修改密码 ====
+function togglePwd(icon) {
+    const input = icon.parentElement.querySelector('input');
+    if (input.type === 'password') {
+        input.type = 'text';
+        icon.className = 'fas fa-eye-slash pwd-eye';
+    } else {
+        input.type = 'password';
+        icon.className = 'fas fa-eye pwd-eye';
+    }
+}
+
+function openChangePwd() {
+    document.getElementById('changePwdError').style.display = 'none';
+    document.getElementById('changePwdForm').reset();
+    document.getElementById('changePwdModal').classList.add('show');
+    document.getElementById('curPwd').focus();
+}
+
+function closeChangePwd() {
+    document.getElementById('changePwdModal').classList.remove('show');
+}
+
+function showChangePwdError(msg) {
+    const errDiv = document.getElementById('changePwdError');
+    errDiv.textContent = msg;
+    errDiv.style.display = 'block';
+}
+
+async function submitChangePwd(e) {
+    e.preventDefault();
+    const curPwd = document.getElementById('curPwd').value;
+    const newPwd = document.getElementById('newPwd').value;
+    const confirmPwd = document.getElementById('confirmPwd').value;
+
+    if (!curPwd || !newPwd || !confirmPwd) {
+        showChangePwdError('请填写完整信息');
+        return;
+    }
+    if (newPwd !== confirmPwd) {
+        showChangePwdError('两次输入的新密码不一致');
+        return;
+    }
+    if (newPwd.length < 15) {
+        showChangePwdError('密码长度至少 15 位');
+        return;
+    }
+    if (!/[a-zA-Z]/.test(newPwd) || !/[0-9]/.test(newPwd)) {
+        showChangePwdError('密码必须同时包含字母和数字');
+        return;
+    }
+
+    const btn = e.target.querySelector('button[type="submit"]');
+    const oldHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 修改中';
+    try {
+        const resp = await fetch('/api/inner/user/password', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ old_pwd: curPwd, new_pwd: newPwd })
+        });
+        const json = await resp.json();
+        if (resp.ok) {
+            toast('密码修改成功，请重新登录', 'success');
+            closeChangePwd();
+            // 改密会使旧 token 失效，跳转登录页重新登录
+            setTimeout(() => { window.location.href = '/login'; }, 800);
+        } else {
+            showChangePwdError(json.error || '修改失败');
+            btn.disabled = false;
+            btn.innerHTML = oldHtml;
+        }
+    } catch (err) {
+        showChangePwdError('网络错误: ' + err.message);
+        btn.disabled = false;
+        btn.innerHTML = oldHtml;
+    }
+}
+
+document.getElementById('changePwdForm').addEventListener('submit', submitChangePwd);
+
 async function saveSysConfig() {
     try {
         const res = await fetch(API + '/sys-config', {
@@ -1564,20 +1650,23 @@ function createTaskLogExport() {
     const startRaw = document.getElementById('exportStart').value;
     const endRaw = document.getElementById('exportEnd').value;
     if (!startRaw || !endRaw) {
-        toast('请选择开始时间和结束时间', 'error');
+        toast('请填写开始时间和结束时间', 'error');
         return;
     }
 
-    // datetime-local 值为 YYYY-MM-DDTHH:MM(:ss)，缺秒时补 00，保证后端解析成功
+    // 接受 YYYY-MM-DD HH:mm:ss / YYYY-MM-DD HH:mm（空格或 T 分隔），统一为 YYYY-MM-DD HH:mm:ss
     const norm = (v) => {
-        const t = v.trim();
-        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(t)) return t + ':00';
-        return t;
+        const t = v.trim().replace('T', ' ');
+        if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(t)) return null;
+        return /:\d{2}$/.test(t) ? t : t + ':00';
     };
     const start = norm(startRaw);
     const end = norm(endRaw);
+    if (!start || !end) {
+        toast('时间格式应为 YYYY-MM-DD HH:mm:ss', 'error');
+        return;
+    }
 
-    // datetime-local 值形如 YYYY-MM-DDTHH:mm(:ss)，后端接受 'T' 或 ' ' 分隔
     const btn = event && event.currentTarget;
     if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 提交中...'; }
     fetch(API + '/data-tables/task_logs/export', {
@@ -1596,7 +1685,7 @@ function createTaskLogExport() {
         })
         .catch(err => toast('创建导出任务失败: ' + err.message, 'error'))
         .finally(() => {
-            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-play"></i> 开始导出'; }
+            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-play"></i> 导出'; }
         });
 }
 

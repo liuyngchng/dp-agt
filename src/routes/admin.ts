@@ -67,22 +67,23 @@ export function createAdminRouter(cfg: Config): Router {
   router.get('/admin/nav', (req: Request, res: Response) => {
     const cu = getCurrentUser(req);
     const isAdmin = cu?.role === 1;
-    const tabs = [
-      ...(isAdmin ? [
-        { id: 'interfaces', icon: 'fa-brain', label: '模板管理' },
-        { id: 'memory', icon: 'fa-memory', label: '记忆管理' },
-        { id: 'simulate', icon: 'fa-flask', label: '操作模拟' },
-        { id: 'tasks', icon: 'fa-list-alt', label: '任务监控' },
-        { id: 'monitor', icon: 'fa-heartbeat', label: '运行监控' },
-      ] : []),
-      { id: 'audit', icon: 'fa-search', label: '任务审查' },
-      ...(isAdmin ? [
-        { id: 'sessions', icon: 'fa-comments', label: '会话管理' },
-        { id: 'sys', icon: 'fa-sliders-h', label: '系统管理' },
-        { id: 'users', icon: 'fa-users', label: '用户管理' },
-      ] : []),
-    ];
-    const defaultTab = isAdmin ? 'interfaces' : 'audit';
+    const tabs = isAdmin
+      ? [
+          { id: 'interfaces', icon: 'fa-brain', label: '模板管理' },
+          { id: 'memory', icon: 'fa-memory', label: '记忆管理' },
+          { id: 'simulate', icon: 'fa-flask', label: '操作模拟' },
+          { id: 'tasks', icon: 'fa-list-alt', label: '任务监控' },
+          { id: 'monitor', icon: 'fa-heartbeat', label: '运行监控' },
+          { id: 'audit', icon: 'fa-search', label: '任务审查' },
+          { id: 'sessions', icon: 'fa-comments', label: '会话管理' },
+          { id: 'sys', icon: 'fa-sliders-h', label: '系统管理' },
+          { id: 'users', icon: 'fa-users', label: '用户管理' },
+        ]
+      : [
+          { id: 'tasks', icon: 'fa-list-alt', label: '任务监控' },
+          { id: 'audit', icon: 'fa-search', label: '任务审查' },
+        ];
+    const defaultTab = isAdmin ? 'interfaces' : 'tasks';
     res.json({ code: 0, data: { role: isAdmin ? 1 : 0, default_tab: defaultTab, tabs } });
   });
 
@@ -101,7 +102,6 @@ export function createAdminRouter(cfg: Config): Router {
   router.use('/admin/interfaces', adminOnlyMiddleware);
   router.use('/admin/mock', adminOnlyMiddleware);
   router.use('/admin/simulate', adminOnlyMiddleware);
-  router.use('/admin/tasks', adminOnlyMiddleware);
   router.use('/admin/sys-config', adminOnlyMiddleware);
   router.use('/admin/prompt-config', adminOnlyMiddleware);
   router.use('/admin/prompt-tar', adminOnlyMiddleware);
@@ -293,8 +293,8 @@ export function createAdminRouter(cfg: Config): Router {
     }});
   });
 
-  // 取消任务（支持 pending 和 processing）
-  router.delete('/admin/tasks/:task_id', (req: Request, res: Response) => {
+  // 取消任务（支持 pending 和 processing）—— 仅管理员
+  router.delete('/admin/tasks/:task_id', adminOnlyMiddleware, (req: Request, res: Response) => {
     const { task_id } = req.params;
     const fromIp = req.ip || '';
     const task = taskLogsStore.get(task_id);

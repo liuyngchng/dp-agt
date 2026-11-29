@@ -13,7 +13,10 @@
     <header>
         <h1><i class="fas fa-robot"></i> <span id="sysNameHeader">AI 数字员工</span></h1>
         <p>系统管理 &middot; 运行监控</p>
-        <button class="logout-btn" onclick="doLogout()"><i class="fas fa-sign-out-alt"></i> 退出登录</button>
+        <div class="header-actions">
+            <button class="header-btn" onclick="openChangePwd()"><i class="fas fa-key"></i> 修改密码</button>
+            <button class="header-btn" onclick="doLogout()"><i class="fas fa-sign-out-alt"></i> 退出登录</button>
+        </div>
     </header>
 
     <div class="cfg-layout">
@@ -438,9 +441,9 @@
                             </p>
                             <div style="background:#f8f9fb;border:1px solid #e0e3e8;border-radius:8px;padding:16px 18px;">
                                 <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
-                                    <div class="form-g" style="margin:0;"><label>开始时间</label><input type="datetime-local" id="exportStart" step="1"></div>
-                                    <div class="form-g" style="margin:0;"><label>结束时间</label><input type="datetime-local" id="exportEnd" step="1"></div>
-                                    <button class="cfg-btn cfg-btn-save" onclick="createTaskLogExport()"><i class="fas fa-play"></i> 开始导出</button>
+                                    <div class="form-g" style="margin:0;"><label>开始时间</label><input type="text" id="exportStart" placeholder="YYYY-MM-DD HH:mm:ss"></div>
+                                    <div class="form-g" style="margin:0;"><label>结束时间</label><input type="text" id="exportEnd" placeholder="YYYY-MM-DD HH:mm:ss"></div>
+                                    <button class="cfg-btn cfg-btn-save" onclick="createTaskLogExport()"><i class="fas fa-play"></i> 导出</button>
                                 </div>
                                 <div style="display:flex;gap:10px;align-items:center;margin-top:14px;">
                                     <button class="cfg-btn cfg-btn-sm" onclick="loadExportJobs()"><i class="fas fa-sync-alt"></i> 刷新任务状态</button>
@@ -490,6 +493,7 @@
                         <div class="form-g" style="margin-bottom:0;flex:1;min-width:140px;">
                             <label>密码</label>
                             <input type="password" id="newUserPwd" placeholder="密码" style="max-width:200px;">
+                            <div class="pwd-hint">至少 15 位，同时包含字母和数字</div>
                         </div>
                         <div class="form-g" style="margin-bottom:0;">
                             <label>角色</label>
@@ -521,6 +525,42 @@
                         <button type="button" class="cfg-btn-sm" onclick="closeAuditDetail()"><i class="fas fa-times"></i> 关闭</button>
                     </h3>
                     <div id="auditDetailContent" style="margin-top:20px;flex:1;min-height:0;display:flex;flex-direction:column;"></div>
+                </div>
+            </div>
+
+            <!-- 修改密码弹窗 -->
+            <div id="changePwdModal" class="modal-overlay" onclick="if(event.target===this)closeChangePwd()">
+                <div class="modal-sm">
+                    <h3><i class="fas fa-key"></i> 修改密码</h3>
+                    <div class="pwd-modal-error" id="changePwdError" style="display:none;"></div>
+                    <form id="changePwdForm">
+                        <div class="pwd-field">
+                            <label>当前密码</label>
+                            <div class="pwd-input-wrap">
+                                <input type="password" id="curPwd" autocomplete="current-password" required>
+                                <i class="fas fa-eye pwd-eye" onclick="togglePwd(this)" title="显示/隐藏"></i>
+                            </div>
+                        </div>
+                        <div class="pwd-field">
+                            <label>新密码</label>
+                            <div class="pwd-input-wrap">
+                                <input type="password" id="newPwd" autocomplete="new-password" required>
+                                <i class="fas fa-eye pwd-eye" onclick="togglePwd(this)" title="显示/隐藏"></i>
+                            </div>
+                            <div class="pwd-hint">至少 15 位，同时包含字母和数字</div>
+                        </div>
+                        <div class="pwd-field">
+                            <label>确认新密码</label>
+                            <div class="pwd-input-wrap">
+                                <input type="password" id="confirmPwd" autocomplete="new-password" required>
+                                <i class="fas fa-eye pwd-eye" onclick="togglePwd(this)" title="显示/隐藏"></i>
+                            </div>
+                        </div>
+                        <div class="modal-actions">
+                            <button type="button" class="cfg-btn cfg-btn-reset" onclick="closeChangePwd()">取消</button>
+                            <button type="submit" class="cfg-btn cfg-btn-save"><i class="fas fa-check"></i> 确认修改</button>
+                        </div>
+                    </form>
                 </div>
             </div>
         </div>

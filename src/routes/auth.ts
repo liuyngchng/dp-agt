@@ -98,10 +98,10 @@ function verifyToken(token: string, secret: Buffer): TokenPayload | null {
 }
 
 // ============================================================
-// 密码强度校验：至少 8 位，同时包含字母和数字
+// 密码强度校验：至少 15 位，同时包含字母和数字
 // ============================================================
 export function validatePasswordStrength(password: string): string | null {
-  if (password.length < 8) return '密码长度至少 8 位';
+  if (password.length < 15) return '密码长度至少 15 位';
   const hasLetter = /[a-zA-Z]/.test(password);
   const hasDigit = /[0-9]/.test(password);
   if (!hasLetter) return '密码必须包含字母';

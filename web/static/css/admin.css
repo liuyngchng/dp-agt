@@ -52,11 +52,17 @@ header p {
     opacity: 0.85;
 }
 
-.logout-btn {
+.header-actions {
     position: absolute;
     top: 50%;
     right: 20px;
     transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.header-btn {
     padding: 8px 16px;
     background: rgba(255, 255, 255, 0.15);
     color: white;
@@ -71,7 +77,7 @@ header p {
     transition: all 0.2s;
 }
 
-.logout-btn:hover {
+.header-btn:hover {
     background: rgba(255, 255, 255, 0.25);
 }
 

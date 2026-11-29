@@ -244,6 +244,7 @@ tar -czf "$BUILD_DEPLOY_FILE" \
   build/deploy.sh \
   build/compose.control.yml \
   build/compose.runner.yml \
+  build/DEPLOY.md \
   data/cfg.yml.template \
   package.json
 ls -lh "$BUILD_DEPLOY_FILE"
