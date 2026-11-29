@@ -1302,6 +1302,17 @@ function selectDataTable(tableId) {
         + '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">'
         + '<button class="cfg-btn cfg-btn-danger-sm" style="padding:11px 28px;font-size:0.95rem;font-weight:600;border-radius:8px;" onclick="clearDataTable(\'' + escJs(tableId) + '\', \'' + escJs(t.label) + '\', ' + t.count + ')"><i class="fas fa-trash-alt"></i> 清空全表</button>'
         + '</div></div>';
+
+    // 选中 task_logs 时显示「异步导出 CSV」面板
+    const exportPanel = document.getElementById('taskLogExportPanel');
+    if (exportPanel) {
+        if (tableId === 'task_logs') {
+            exportPanel.style.display = 'block';
+            loadExportJobs();
+        } else {
+            exportPanel.style.display = 'none';
+        }
+    }
 }
 
 // ==== SDK Trace 查询 ====
@@ -1544,6 +1555,110 @@ async function clearDataTable(tableId, label, count) {
         }
     } catch (err) {
         toast('清空失败: ' + err.message, 'error');
+    }
+}
+
+// ==== task_logs 异步导出 CSV ====
+
+function createTaskLogExport() {
+    const startRaw = document.getElementById('exportStart').value;
+    const endRaw = document.getElementById('exportEnd').value;
+    if (!startRaw || !endRaw) {
+        toast('请选择开始时间和结束时间', 'error');
+        return;
+    }
+
+    // datetime-local 值为 YYYY-MM-DDTHH:MM(:ss)，缺秒时补 00，保证后端解析成功
+    const norm = (v) => {
+        const t = v.trim();
+        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(t)) return t + ':00';
+        return t;
+    };
+    const start = norm(startRaw);
+    const end = norm(endRaw);
+
+    // datetime-local 值形如 YYYY-MM-DDTHH:mm(:ss)，后端接受 'T' 或 ' ' 分隔
+    const btn = event && event.currentTarget;
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 提交中...'; }
+    fetch(API + '/data-tables/task_logs/export', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ start: start, end: end }),
+    })
+        .then(res => res.json())
+        .then(json => {
+            if (json.code === 0) {
+                toast('导出任务已创建，正在后台生成 CSV', 'success');
+                loadExportJobs();
+            } else {
+                toast(json.message || '创建导出任务失败', 'error');
+            }
+        })
+        .catch(err => toast('创建导出任务失败: ' + err.message, 'error'))
+        .finally(() => {
+            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-play"></i> 开始导出'; }
+        });
+}
+
+async function loadExportJobs() {
+    const box = document.getElementById('exportJobsList');
+    if (!box) return;
+    try {
+        const res = await fetch(API + '/data-tables/task_logs/export/jobs?limit=20');
+        const json = await res.json();
+        const items = (json.data && json.data.items) || [];
+        if (items.length === 0) {
+            box.innerHTML = '<div style="color:#999;padding:12px 0;">暂无导出任务</div>';
+            return;
+        }
+
+        let html = '<div class="table-scroll"><table class="result-table"><thead><tr>'
+            + '<th>状态</th><th>时间范围</th><th>行数</th><th>大小</th><th>创建时间</th><th class="col-action">操作</th>'
+            + '</tr></thead><tbody>';
+        items.forEach(j => {
+            const statusBadge = j.status === 'done'
+                ? '<span style="color:#2e7d32;font-weight:600;"><i class="fas fa-check-circle"></i> 完成</span>'
+                : j.status === 'failed'
+                    ? '<span style="color:#e53e3e;font-weight:600;" title="' + escHtml(j.error || '') + '"><i class="fas fa-times-circle"></i> 失败</span>'
+                    : '<span style="color:#b7791f;font-weight:600;"><i class="fas fa-spinner fa-spin"></i> 导出中</span>';
+
+            const range = escHtml((j.start_at || '') + ' ~ ' + (j.end_at || ''));
+            const actions = j.status === 'done'
+                ? '<a class="cfg-btn-sm" style="text-decoration:none;" href="' + API + '/data-tables/task_logs/export/' + encodeURIComponent(j.job_id) + '/download"><i class="fas fa-download"></i> 下载</a>'
+                    + '<button class="cfg-btn-sm del-btn" style="margin-left:6px;" onclick="deleteExportJob(\'' + escJs(j.job_id) + '\')" title="删除"><i class="fas fa-trash-alt"></i></button>'
+                : (j.status === 'failed'
+                    ? '<button class="cfg-btn-sm del-btn" onclick="deleteExportJob(\'' + escJs(j.job_id) + '\')" title="删除"><i class="fas fa-trash-alt"></i></button>'
+                    : '');
+
+            html += '<tr>'
+                + '<td>' + statusBadge + '</td>'
+                + '<td>' + range + '</td>'
+                + '<td>' + (j.row_count || 0).toLocaleString() + '</td>'
+                + '<td>' + (j.size_bytes ? fmtSize(j.size_bytes) : '-') + '</td>'
+                + '<td>' + escHtml(fmtTs(j.created_at)) + '</td>'
+                + '<td class="col-action">' + actions + '</td>'
+                + '</tr>';
+        });
+        html += '</tbody></table></div>';
+        box.innerHTML = html;
+    } catch (err) {
+        box.innerHTML = '<div style="color:#e53e3e;">加载导出任务失败: ' + escHtml(err.message) + '</div>';
+    }
+}
+
+async function deleteExportJob(jobId) {
+    if (!confirm('确定要删除该导出任务及其文件吗？')) return;
+    try {
+        const res = await fetch(API + '/data-tables/task_logs/export/' + encodeURIComponent(jobId), { method: 'DELETE' });
+        const json = await res.json();
+        if (json.code === 0) {
+            toast(json.message || '已删除', 'success');
+            loadExportJobs();
+        } else {
+            toast(json.message || '删除失败', 'error');
+        }
+    } catch (err) {
+        toast('删除失败: ' + err.message, 'error');
     }
 }
 

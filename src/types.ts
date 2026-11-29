@@ -39,10 +39,11 @@ export interface TaskLog {
   error_message: string | null;
   runner_id: string | null;          // 任务被派到哪个 runner（观测用）
   created_at: string;           // YYYY-MM-DD HH:MM:ss.SSS 本地时间
+  started_at: string | null;    // 进入 processing 的本地时间（人读，与 started_ts 对应）
   finished_at: string | null;
   created_ts: number | null;    // Unix 毫秒时间戳（检索用）
   finished_ts: number | null;
-  started_ts: number | null;    // 进入 processing 的时间戳（观测/排查用）
+  started_ts: number | null;    // 进入 processing 的时间戳（检索/看门狗用）
 }
 
 // ============================================================
@@ -57,6 +58,30 @@ export interface SdkTrace {
   id: number;           // 自增主键
   task_id: string;      // 关联 task_logs.task_id
   sdk_trace: string;    // Agent SDK 全量消息流 JSON
+}
+
+// ============================================================
+// 异步导出任务（task_logs → CSV）
+// ============================================================
+export type ExportJobStatus = 'running' | 'done' | 'failed';
+
+export interface ExportJob {
+  id: string;
+  type: string;               // 固定 'task_logs'
+  status: ExportJobStatus;
+  format: string;             // 固定 'csv'
+  start_at: string;           // 请求的起始本地时间（YYYY-MM-DD HH:MM:ss）
+  end_at: string;             // 请求的结束本地时间（YYYY-MM-DD HH:MM:ss）
+  start_ts: number;           // created_ts 过滤区间 [start_ts, end_ts)
+  end_ts: number;
+  file_name: string;          // 产物文件名
+  file_path: string;          // 产物绝对路径
+  size_bytes: number;         // 产物字节数
+  row_count: number;          // 导出行数
+  error: string;
+  created_at: string;
+  created_ts: number;
+  finished_at: string | null;
 }
 
 export interface Session {

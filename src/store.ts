@@ -9,7 +9,7 @@ import {
   decryptValue,
   initCrypto,
 } from './crypto.js';
-import type { AgentInterface, TaskLog, TaskStatus, User, Session, SdkTrace, Runner, RunnerStatus } from './types.js';
+import type { AgentInterface, TaskLog, TaskStatus, User, Session, SdkTrace, Runner, RunnerStatus, ExportJob } from './types.js';
 import type { EncryptedValue } from './crypto.js';
 
 let db: Database.Database;
@@ -59,6 +59,7 @@ export function initStore(dataDir: string): Database.Database {
       callback_url  TEXT,
       error_message TEXT,
       created_at    TEXT,
+      started_at    TEXT,
       finished_at   TEXT,
       created_ts    INTEGER,
       finished_ts   INTEGER
@@ -110,6 +111,25 @@ export function initStore(dataDir: string): Database.Database {
       created_at        TEXT,
       updated_at        TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS export_jobs (
+      id            TEXT PRIMARY KEY,
+      type          TEXT NOT NULL,
+      status        TEXT NOT NULL DEFAULT 'running',
+      format        TEXT NOT NULL,
+      start_at      TEXT,
+      end_at        TEXT,
+      start_ts      INTEGER,
+      end_ts        INTEGER,
+      file_name     TEXT,
+      file_path     TEXT,
+      size_bytes    INTEGER NOT NULL DEFAULT 0,
+      row_count     INTEGER NOT NULL DEFAULT 0,
+      error         TEXT NOT NULL DEFAULT '',
+      created_at    TEXT,
+      created_ts    INTEGER,
+      finished_at   TEXT
+    );
   `);
 
   // ── migrations ──
@@ -142,6 +162,7 @@ export function initStore(dataDir: string): Database.Database {
   try { db.exec(`ALTER TABLE task_logs ADD COLUMN created_ts INTEGER`); } catch { /* */ }
   try { db.exec(`ALTER TABLE task_logs ADD COLUMN finished_ts INTEGER`); } catch { /* */ }
   try { db.exec(`ALTER TABLE task_logs ADD COLUMN started_ts INTEGER`); } catch { /* */ }
+  try { db.exec(`ALTER TABLE task_logs ADD COLUMN started_at TEXT`); } catch { /* */ }
   try { db.exec(`ALTER TABLE users ADD COLUMN created_ts INTEGER`); } catch { /* */ }
   try { db.exec(`ALTER TABLE sessions ADD COLUMN created_at TEXT`); } catch { /* */ }
   try { db.exec(`ALTER TABLE sessions ADD COLUMN updated_at TEXT`); } catch { /* */ }
@@ -187,6 +208,7 @@ export function initStore(dataDir: string): Database.Database {
   // ── 性能索引 ──
   try { db.exec(`CREATE INDEX IF NOT EXISTS idx_task_logs_created_ts ON task_logs(created_ts DESC)`); } catch { /* */ }
   try { db.exec(`CREATE INDEX IF NOT EXISTS idx_task_logs_linkid_created_ts ON task_logs(linkid, created_ts DESC)`); } catch { /* */ }
+  try { db.exec(`CREATE INDEX IF NOT EXISTS idx_task_logs_created_ts_task_id ON task_logs(created_ts, task_id)`); } catch { /* */ }
   try { db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_updated_ts ON sessions(updated_ts DESC)`); } catch { /* */ }
   // 同一 linkid 至多一条 active 会话（closed 的旧会话可共存，供 retention 回收）
   try { db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_active_linkid ON sessions(linkid) WHERE status = 'active'`); } catch { /* */ }
@@ -216,6 +238,19 @@ function backfillTsColumns(db: Database.Database): void {
       update.run(ms, fmtLocalTs(ms), r.rowid);
     }
   }
+
+  // task_logs.started_at 是「人读时间」，由 started_ts（毫秒时间戳）派生；
+  // 老数据 / 中断任务可能 started_ts 有值而 started_at 为空，此处回填保持一致。
+  try {
+    const rows2 = db.prepare(
+      `SELECT rowid, started_ts FROM task_logs WHERE started_at IS NULL AND started_ts IS NOT NULL`
+    ).all() as Array<{ rowid: number; started_ts: number }>;
+    const update = db.prepare(`UPDATE task_logs SET started_at = ? WHERE rowid = ?`);
+    for (const r of rows2) {
+      if (!Number.isFinite(r.started_ts)) continue;
+      update.run(fmtLocalTs(r.started_ts), r.rowid);
+    }
+  } catch { /* started_ts 列可能不存在 */ }
 }
 
 export function getDb(): Database.Database {
@@ -408,7 +443,7 @@ export const interfacesStore = {
 // ═══════════════════════════════════════════════════════════════════
 
 // 列表查询专用列：不包含 sdk_output / prompt / request_body 等大字段（sdk_trace 已独立存储）
-const TASK_LOG_LIGHT_COLS = `task_id, linkid, session_id, path, interface_id, status, request_body, request_response, error_message, runner_id, created_at, finished_at, created_ts, finished_ts, started_ts`;
+const TASK_LOG_LIGHT_COLS = `task_id, linkid, session_id, path, interface_id, status, request_body, request_response, error_message, runner_id, created_at, started_at, finished_at, created_ts, finished_ts, started_ts`;
 // 单条详情用列：全量（timeline 需通过 sdkTracesStore 单独取 sdk_trace）
 const TASK_LOG_FULL_COLS = `*`;
 
@@ -416,8 +451,8 @@ export const taskLogsStore = {
   create(log: TaskLog): void {
     db.prepare(
       `INSERT INTO task_logs
-       (task_id, linkid, session_id, path, interface_id, status, request_body, request_response, prompt, sdk_output, error_message, created_at, finished_at, created_ts, finished_ts)
-       VALUES (@task_id, @linkid, @session_id, @path, @interface_id, @status, @request_body, @request_response, @prompt, @sdk_output, @error_message, @created_at, @finished_at, @created_ts, @finished_ts)`
+       (task_id, linkid, session_id, path, interface_id, status, request_body, request_response, prompt, sdk_output, error_message, created_at, started_at, finished_at, created_ts, finished_ts)
+       VALUES (@task_id, @linkid, @session_id, @path, @interface_id, @status, @request_body, @request_response, @prompt, @sdk_output, @error_message, @created_at, @started_at, @finished_at, @created_ts, @finished_ts)`
     ).run(log);
   },
   updateStatus(taskId: string, status: TaskStatus): void {
@@ -523,6 +558,21 @@ export const taskLogsStore = {
   listAll(): TaskLog[] {
     return db.prepare(`SELECT ${TASK_LOG_FULL_COLS} FROM task_logs ORDER BY created_ts ASC`).all() as TaskLog[];
   },
+  // ── 导出用：按 created_ts 半开区间 [startTs, endTs) 计数 / keyset 分页 ──
+  countByCreatedRange(startTs: number, endTs: number): number {
+    const row = db.prepare(
+      `SELECT COUNT(*) AS c FROM task_logs WHERE created_ts >= ? AND created_ts < ?`
+    ).get(startTs, endTs) as { c: number };
+    return row.c;
+  },
+  listByCreatedRange(startTs: number, endTs: number, afterTs: number, afterTaskId: string, limit: number): TaskLog[] {
+    return db.prepare(
+      `SELECT ${TASK_LOG_FULL_COLS} FROM task_logs
+       WHERE created_ts >= ? AND created_ts < ?
+         AND (created_ts > ? OR (created_ts = ? AND task_id > ?))
+       ORDER BY created_ts ASC, task_id ASC LIMIT ?`
+    ).all(startTs, endTs, afterTs, afterTs, afterTaskId, limit) as TaskLog[];
+  },
   clearAll(): number {
     return db.prepare('DELETE FROM task_logs').run().changes;
   },
@@ -556,6 +606,45 @@ export const sdkTracesStore = {
   },
   clearAll(): number {
     return db.prepare('DELETE FROM sdk_traces').run().changes;
+  },
+};
+
+// ═══════════════════════════════════════════════════════════════
+// Export Jobs — 异步导出任务（task_logs → CSV）
+// ═══════════════════════════════════════════════════════════════
+export const exportJobsStore = {
+  create(job: ExportJob): void {
+    db.prepare(
+      `INSERT INTO export_jobs
+       (id, type, status, format, start_at, end_at, start_ts, end_ts, file_name, file_path, size_bytes, row_count, error, created_at, created_ts, finished_at)
+       VALUES (@id, @type, @status, @format, @start_at, @end_at, @start_ts, @end_ts, @file_name, @file_path, @size_bytes, @row_count, @error, @created_at, @created_ts, @finished_at)`
+    ).run(job);
+  },
+  get(id: string): ExportJob | undefined {
+    return db.prepare('SELECT * FROM export_jobs WHERE id = ?').get(id) as ExportJob | undefined;
+  },
+  update(id: string, fields: Partial<ExportJob>): void {
+    const sets: string[] = [];
+    const vals: unknown[] = [];
+    for (const [k, v] of Object.entries(fields)) {
+      if (v === undefined) continue;
+      sets.push(`${k} = ?`);
+      vals.push(v);
+    }
+    if (sets.length === 0) return;
+    vals.push(id);
+    db.prepare(`UPDATE export_jobs SET ${sets.join(', ')} WHERE id = ?`).run(...vals);
+  },
+  listRecent(limit = 20): ExportJob[] {
+    return db.prepare('SELECT * FROM export_jobs ORDER BY created_ts DESC LIMIT ?').all(limit) as ExportJob[];
+  },
+  remove(id: string): boolean {
+    return db.prepare('DELETE FROM export_jobs WHERE id = ?').run(id).changes > 0;
+  },
+  deleteExpired(cutoffMs: number): ExportJob[] {
+    const expired = db.prepare('SELECT * FROM export_jobs WHERE created_ts < ?').all(cutoffMs) as ExportJob[];
+    db.prepare('DELETE FROM export_jobs WHERE created_ts < ?').run(cutoffMs);
+    return expired;
   },
 };
 

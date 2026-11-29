@@ -69,8 +69,8 @@ async function processItem(item: WorkerItem): Promise<void> {
       return;
     }
 
-    // 状态 → processing（started_ts 供看门狗判定「处理了多久」，用 created_ts 会误算排队时间）
-    taskLogsStore.updateResult(task_id, { status: 'processing', started_ts: nowTs() });
+    // 状态 → processing（started_ts 供看门狗判定「处理了多久」，用 created_ts 会误算排队时间；started_at 为人读时间）
+    taskLogsStore.updateResult(task_id, { status: 'processing', started_ts: nowTs(), started_at: nowLocal() });
     log.info({ task_id, linkid, path: interfacePath }, 'task_processing');
 
     // 从磁盘读取提示词模板（DB 的 prompt 列已废弃）
@@ -580,6 +580,7 @@ export function enqueue(iface: AgentInterface, body: ProcessRequest): { task_id:
     error_message: null,
     runner_id: null,
     created_at: now,
+    started_at: null,
     finished_at: null,
     created_ts: nowTs(),
     finished_ts: null,

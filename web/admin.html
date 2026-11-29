@@ -429,6 +429,26 @@
                             <button class="cfg-btn cfg-btn-warn" onclick="vacuumDatabase()" style="margin-left:16px;"><i class="fas fa-compress-alt"></i> 压缩数据库</button>
                             <span style="font-size:0.82rem;color:#888;margin-left:12px;">清空表后数据库文件不会自动变小，压缩（VACUUM）可回收磁盘空间，耗时视库大小而定。</span>
                         </div>
+
+                        <!-- task_logs 异步导出 CSV -->
+                        <div id="taskLogExportPanel" style="display:none;margin-top:24px;padding-top:20px;border-top:1px solid #e0e3e8;">
+                            <h3 style="display:flex;align-items:center;gap:8px;"><i class="fas fa-file-csv"></i> 导出任务日志（task_logs）为 CSV</h3>
+                            <p style="color:#888;font-size:0.82rem;margin:8px 0 16px;">
+                                按<strong>创建时间</strong>筛选，半开区间 <code>[开始, 结束)</code>。时间跨度最大 <strong>48 小时</strong>，导出条数最大 <strong>2000</strong>，超过请缩小范围。
+                            </p>
+                            <div style="background:#f8f9fb;border:1px solid #e0e3e8;border-radius:8px;padding:16px 18px;">
+                                <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+                                    <div class="form-g" style="margin:0;"><label>开始时间</label><input type="datetime-local" id="exportStart" step="1"></div>
+                                    <div class="form-g" style="margin:0;"><label>结束时间</label><input type="datetime-local" id="exportEnd" step="1"></div>
+                                    <button class="cfg-btn cfg-btn-save" onclick="createTaskLogExport()"><i class="fas fa-play"></i> 开始导出</button>
+                                </div>
+                                <div style="display:flex;gap:10px;align-items:center;margin-top:14px;">
+                                    <button class="cfg-btn cfg-btn-sm" onclick="loadExportJobs()"><i class="fas fa-sync-alt"></i> 刷新任务状态</button>
+                                    <span style="font-size:0.82rem;color:#888;">导出在后台异步执行，完成后在下方点击「下载」。</span>
+                                </div>
+                            </div>
+                            <div id="exportJobsList" style="margin-top:16px;"></div>
+                        </div>
                     </div>
 
                     <!-- Tab 4：缓存管理 -->

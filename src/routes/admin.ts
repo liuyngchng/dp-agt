@@ -10,7 +10,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { createHash } from 'node:crypto';
 import { getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk';
 import type { RunSdkOptions, RunRequest } from '../types.js';
-import { interfacesStore, taskLogsStore, configStore, usersStore, sessionsStore, hashPasswordSync, promptConfigStore, getDb, sdkTracesStore } from '../store.js';
+import { interfacesStore, taskLogsStore, configStore, usersStore, sessionsStore, hashPasswordSync, promptConfigStore, getDb, sdkTracesStore, exportJobsStore } from '../store.js';
 import { subscribe, unsubscribe, sendSSE } from '../services/sse-bus.js';
 import { cancelTask, cancelByLinkidInQueue, getRunningCount, getPendingCount } from '../services/task-queue.js';
 import { getRunnerByName, getRunnerById, getRunnerHttpConfig, getRunnersOverview, markDispatched, markFinished } from '../services/dispatcher.js';
@@ -29,6 +29,7 @@ import { buildEnv, buildClaudeMd } from '../services/sdk-runner.js';
 import { buildOutputOnlyEvents, renderHistoryHtml, renderHistoryMd } from '../services/timeline.js';
 import { listMemories, getMemory, saveMemory, deleteMemory, ensureMemoryDir } from '../services/memory-store.js';
 import { xmindToMarkdown } from '../services/xmind.js';
+import { validateExportRange, createExportJob } from '../services/task-export.js';
 import { syncInterfacesFromPrompts } from '../store.js';import type { Config } from '../config.js';
 import type { TaskLog } from '../types.js';
 
@@ -1734,6 +1735,103 @@ export function createAdminRouter(cfg: Config): Router {
     });
     res.end(exportTrace);
     log.info({ task_id, linkid: task.linkid, traceLen: exportTrace.length }, 'data_task_sdk_trace_exported');
+  });
+
+  // ---- 异步导出 task_logs → CSV ----
+
+  // 创建导出任务：校验时间范围 → 入库 running → 立即返回 job_id，后台写文件
+  router.post('/admin/data-tables/task_logs/export', (req: Request, res: Response) => {
+    const { start, end } = (req.body ?? {}) as { start?: string; end?: string };
+    if (!start || !end) {
+      res.status(400).json({ code: 1001, message: '缺少 start / end 时间参数' });
+      return;
+    }
+
+    const v = validateExportRange(start, end);
+    if (!v.ok || v.startTs === undefined || v.endTs === undefined) {
+      res.status(400).json({ code: v.code ?? 1001, message: v.message ?? '参数校验失败' });
+      return;
+    }
+
+    const exportsDir = join(cfg.sys.data_dir, 'exports');
+    try { mkdirSync(exportsDir, { recursive: true }); } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(500).json({ code: 1001, message: '创建导出目录失败: ' + msg });
+      return;
+    }
+
+    const jobId = createExportJob({ startAt: start, endAt: end, startTs: v.startTs, endTs: v.endTs, format: 'csv' }, exportsDir);
+    log.info({ jobId, start, end, rows: v.count }, 'task_logs_export_created');
+    res.json({ code: 0, data: { job_id: jobId, status: 'running', row_count: v.count } });
+  });
+
+  // 导出任务列表（手动刷新）
+  router.get('/admin/data-tables/task_logs/export/jobs', (_req: Request, res: Response) => {
+    const limit = Math.min(parseInt(String(_req.query.limit), 10) || 20, 100);
+    const jobs = exportJobsStore.listRecent(limit);
+    res.json({
+      code: 0,
+      data: {
+        total: jobs.length,
+        items: jobs.map((j) => ({
+          job_id: j.id,
+          status: j.status,
+          format: j.format,
+          start_at: j.start_at,
+          end_at: j.end_at,
+          file_name: j.file_name,
+          size_bytes: j.size_bytes,
+          row_count: j.row_count,
+          error: j.error,
+          created_at: j.created_at,
+          finished_at: j.finished_at,
+        })),
+      },
+    });
+  });
+
+  // 下载导出产物
+  router.get('/admin/data-tables/task_logs/export/:job_id/download', (req: Request, res: Response) => {
+    const job = exportJobsStore.get(req.params.job_id);
+    if (!job) {
+      res.status(404).json({ code: 1001, message: '导出任务不存在' });
+      return;
+    }
+    if (job.status !== 'done') {
+      res.status(409).json({ code: 1001, message: '导出尚未完成，请刷新后重试' });
+      return;
+    }
+    if (!job.file_path || !existsSync(job.file_path)) {
+      res.status(404).json({ code: 1001, message: '导出文件不存在，可能已被清理' });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(job.file_name || 'task_logs.csv')}"`);
+    const st = statSync(job.file_path);
+    res.setHeader('Content-Length', st.size);
+
+    const readStream = createReadStream(job.file_path);
+    readStream.on('error', () => {
+      if (!res.headersSent) res.status(500).json({ code: 1001, message: '读取导出文件失败' });
+    });
+    readStream.pipe(res);
+    log.info({ job_id: job.id, file: job.file_name }, 'task_logs_export_downloaded');
+  });
+
+  // 删除导出任务（含产物文件）
+  router.delete('/admin/data-tables/task_logs/export/:job_id', (req: Request, res: Response) => {
+    const job = exportJobsStore.get(req.params.job_id);
+    if (!job) {
+      res.status(404).json({ code: 1001, message: '导出任务不存在' });
+      return;
+    }
+    if (job.file_path && existsSync(job.file_path)) {
+      try { rmSync(job.file_path, { force: true }); } catch { /* 删除失败不阻塞 */ }
+    }
+    exportJobsStore.remove(job.id);
+    log.info({ job_id: job.id }, 'task_logs_export_job_deleted');
+    res.json({ code: 0, message: '已删除' });
   });
 
   // 清空整表数据

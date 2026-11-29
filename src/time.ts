@@ -30,3 +30,26 @@ export function nowReadable(): string {
 export function nowTs(): number {
   return Date.now();
 }
+
+/**
+ * 把本地可读时间字符串解析为 Unix 毫秒时间戳。
+ * 接受 `YYYY-MM-DD HH:MM:ss` 与 `YYYY-MM-DD HH:MM:ss.SSS`（也兼容 `T` 分隔的 ISO 形式）。
+ * 解析失败返回 NaN。
+ */
+export function parseLocalTs(s: string): number {
+  if (!s) return NaN;
+  const t = s.trim().replace('T', ' ');
+  const m = t.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?$/);
+  if (!m) return NaN;
+  const [, y, mo, d, h, mi, sec, ms] = m;
+  const date = new Date(
+    Number(y),
+    Number(mo) - 1,
+    Number(d),
+    Number(h),
+    Number(mi),
+    Number(sec),
+    ms ? Number(ms.padEnd(3, '0')) : 0
+  );
+  return date.getTime();
+}
