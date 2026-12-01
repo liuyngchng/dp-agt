@@ -16,6 +16,11 @@
 #   HOST_PORT   控制面对外端口（默认 20001）
 #   RUNNER_PORT runner 监听端口（默认 21001）
 #   RUNNER_MAX_CONCURRENT  单 runner 最大并发（默认 8）
+#   RUNNER_CONTAINER_NAME  runner 容器名（默认取部署目录名）
+#
+# 首次部署会自动创建 llm_net 网桥（bridge）。control / runner / api-gate 等
+# 挂在同一 llm_net 上后，控制面可用容器名（如 https://dp-agt-runner1:21001）
+# 直接访问 runner，无需依赖宿主机 IP 与端口映射。
 set -euo pipefail
 
 # 定位项目根目录（本脚本位于 build/ 下）。用 BASH_SOURCE 而非 $0，
@@ -69,6 +74,21 @@ resolve_compose() {
   esac
 }
 
+# 检测并自动创建 llm_net 网桥（两个 compose 都声明其为 external: true，
+# 但 Docker 不会自动创建 external 网络，首次部署会直接报错）。
+# control / runner 挂到同一 llm_net 后，control 才能用容器名（如 dp-agt-runner1）
+# 直接访问 runner，而 api-gate / doc-util 等外部服务也在此网上。
+ensure_llm_net() {
+  if ! command -v docker >/dev/null 2>&1; then
+    die "未找到 docker 命令，无法管理 llm_net 网桥"
+  fi
+  if docker network inspect llm_net >/dev/null 2>&1; then
+    return 0
+  fi
+  msg "检测到 llm_net 网桥不存在，自动创建 (driver=bridge)"
+  docker network create --driver bridge llm_net
+}
+
 # 预创建 compose 里所有 bind mount 的源目录（owner 为当前用户）。
 # 否则目录不存在时 Docker 会用 root 自动创建，容器内以 HOST_UID 运行时写不进去（EACCES）。
 # 仅处理「项目根目录内」的源路径（相对路径 ../xxx 解析后仍在本项目内）；绝对路径挂系统目录的不碰。
@@ -80,7 +100,12 @@ ensure_bind_dirs() {
     | while IFS= read -r src; do
         [ -z "$src" ] && continue
         case "$src" in
-          "$PROJ_ROOT"/*) mkdir -p "$src" ;;
+          "$PROJ_ROOT"/*)
+            mkdir -p "$src"
+            # 容器以 HOST_UID:HOST_GID 运行，bind mount 目录须该 uid/gid 可写。
+            # root 部署时 data/ 属主是 root，不改属主会导致容器内非 root 用户写日志/数据库时报 EACCES。
+            chown -R "${HOST_UID}:${HOST_GID}" "$src" 2>/dev/null || true
+            ;;
           *) ;;  # 项目外路径：不预创建
         esac
       done
@@ -89,8 +114,12 @@ ensure_bind_dirs() {
 # 移除同名旧容器。control 使用固定 container_name（单点），若旧容器来自
 # 另一个 compose 项目（历史部署的 COMPOSE_PROJECT_NAME 不同），`up` 会因
 # 名字冲突失败。control 状态都在 data/ 卷，容器本身无状态，直接重建即可。
+# runner 现在也有固定 container_name，但它每目录一个、且有运行态，强制删除会
+# 杀掉在途任务；名字冲突应交由 compose 报错，而不是静默顶掉，故此处仅处理 control。
 remove_stale_container() {
   local compose_file="$1"
+  local role="$2"
+  [ "$role" = "control" ] || return 0
   local cname
   cname=$(docker-compose -f "$compose_file" config 2>/dev/null | awk '/container_name:/{print $2; exit}')
   [ -z "$cname" ] && return 0
@@ -131,19 +160,31 @@ cmd_up() {
 
   export HOST_UID="${HOST_UID:-$(id -u)}"
   export HOST_GID="${HOST_GID:-$(id -g)}"
+  # Claude Code 禁止以 root 运行（bypassPermissions → --dangerously-skip-permissions 安全检查）。
+  # 生产环境常以 root 执行 deploy.sh，导致 HOST_UID/HOST_GID=0、容器内即为 root、SDK 任务报错。
+  # 这里统一回退到镜像内置的非 root 用户 agent（uid/gid 1000）。
+  if [ "$HOST_UID" = "0" ] || [ "$HOST_GID" = "0" ]; then
+    warn "检测到以 root 部署，容器用户回退为 1000:1000（Claude Code 安全限制）"
+    HOST_UID=1000
+    HOST_GID=1000
+  fi
   export IMAGE_TAG="${IMAGE_TAG:-$(pkg_version)}"
   export HOST_PORT="${HOST_PORT:-20001}"
   export RUNNER_PORT="${RUNNER_PORT:-21001}"
   export RUNNER_MAX_CONCURRENT="${RUNNER_MAX_CONCURRENT:-8}"
   export RUNNER_TIMEOUT_MS="${RUNNER_TIMEOUT_MS:-600000}"
   export RUNNER_GRACE_MS="${RUNNER_GRACE_MS:-60000}"
+  # runner 容器名默认取部署目录名（同机多 runner 时各自独立），
+  # 控制面通过 llm_net 内置 DNS 用容器名访问，如 https://dp-agt-runner1:21001
+  export RUNNER_CONTAINER_NAME="${RUNNER_CONTAINER_NAME:-$COMPOSE_PROJECT_NAME}"
 
   local host_ip
   host_ip=$(ip -4 addr show scope global | grep -oP '(?<=inet\s)\d+(\.\d+){3}' | head -1 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}' || echo "localhost")
 
   msg "启动 $role (镜像 dp-agt:$IMAGE_TAG)"
+  ensure_llm_net
   ensure_bind_dirs "$compose_file"
-  remove_stale_container "$compose_file"
+  remove_stale_container "$compose_file" "$role"
   docker-compose -f "$compose_file" up -d
 
   case "$role" in
@@ -153,15 +194,16 @@ cmd_up() {
       echo ""
       echo "  ⚠ 自签证书，浏览器请点\"高级\"→\"继续访问\""
       echo ""
-      echo "  ⚠ 请确认 data/cfg.yml 中 runner.addresses 已填写各 runner 的实际 IP:"
+      echo "  ⚠ 同机部署时，请确认 data/cfg.yml 中 runner.addresses 用容器名（https://<容器名>:<RUNNER_PORT>）:"
       awk '/^runner:/,0' data/cfg.yml 2>/dev/null | grep -A10 'addresses:' || true
       ;;
     runner)
+      echo "  runner 容器名: $RUNNER_CONTAINER_NAME"
       echo "  runner:     https://$host_ip:${RUNNER_PORT}"
       echo "  /status:    https://$host_ip:${RUNNER_PORT}/status"
       echo "  并发上限:   $RUNNER_MAX_CONCURRENT"
       echo ""
-      echo "  ⚠ 请确认这台 runner 的 IP 已加到控制面 data/cfg.yml 的 runner.addresses 中"
+      echo "  ⚠ 同机部署时，控制面 data/cfg.yml 的 runner.addresses 请填: https://${RUNNER_CONTAINER_NAME}:${RUNNER_PORT}"
       ;;
   esac
 }
@@ -234,7 +276,7 @@ case "$cmd" in
   ps|status) cmd_ps "$@" ;;
   gen-token) cmd_gen_token ;;
   -h|--help|help)
-    sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
     ;;
   *)
     echo "用法: $0 [up|down|restart|logs|ps] <control|runner>" >&2

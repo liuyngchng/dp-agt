@@ -12,6 +12,7 @@
 #   RUNNER_MAX_CONCURRENT  单 runner 最大并发 SDK 数（默认 8）
 #   RUNNER_TIMEOUT_MS      看门狗滑动超时（默认 600000）
 #   RUNNER_GRACE_MS        看门狗宽限（默认 60000）
+#   RUNNER_CONTAINER_NAME  runner 容器名（默认 dp-agt-runner；控制面经 llm_net 用容器名访问）
 
 # ── 公有云/遥测域名屏蔽（私有部署，全部指向 127.0.0.1） ──
 x-extra-hosts: &extra-hosts
@@ -43,6 +44,7 @@ x-extra-hosts: &extra-hosts
 services:
   runner:
     image: dp-agt:${IMAGE_TAG:-0.1.0}
+    container_name: ${RUNNER_CONTAINER_NAME:-dp-agt-runner}
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     command: ["node", "dist/runner.js"]
     environment:
