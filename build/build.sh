@@ -242,6 +242,7 @@ echo "[build-pkg] tar -czf -> ${BUILD_DEPLOY_FILE}"
 tar -czf "$BUILD_DEPLOY_FILE" \
   -C "$PROJECT_ROOT" \
   build/deploy.sh \
+  build/deploy-host.sh \
   build/compose.control.yml \
   build/compose.runner.yml \
   build/DEPLOY.md \
