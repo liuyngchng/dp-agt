@@ -19,8 +19,13 @@
 | `sdk_run_start` / `sdk_run_complete` / `sdk_run_error`       | Claude Agent `SDK` 执行起止   | `taskId`、`linkid`、`durationMs`                          |
 | `callback_request`                                           | Agent 发起回调的 curl 命令    | `command`                                                 |
 | `callback_response`                                          | 回调对方的返回内容            | `callbackResponse`                                        |
+| `auth_login_wrong_password` / `auth_login_user_not_found`    | 登录失败（密码错误 / 用户不存在） | `username`、`ip`                                        |
+| `auth_login_account_locked` / `auth_login_ip_locked`         | 登录触发锁定（账号 / IP 维度） | `username` / `ip`、`fails`、`lockLevel`（阶梯档位）       |
+| `user_login` / `user_logout_and_tokens_invalidated`          | 登录成功 / 登出（旧 token 失效） | `user`                                                  |
 
 > 说明：`SDK` 的**最终输出正文**不落日志文件（只记长度 `outputLen`），完整结果存于数据库 `task_logs.sdk_output`，可在管理后台的「任务」/「数据表」页面查看。
+
+> 登录防爆破（限流/锁定/退避）产生的 `429` 拒绝不在 `request_rejected` 里记录，而是由 `login-guard.ts` 直接返回 `429` + `Retry-After`，可通过 `auth_login_*_locked` 日志观察锁定行为。
 
 ## 3. 按 `linkid` 查看
 

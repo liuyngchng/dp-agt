@@ -52,7 +52,7 @@ npm run dev:runner   # 热更启动 runner，监听 RUNNER_PORT（默认 21001�
 ```
 
 - **控制面**：对外 API + 管理后台 + 队列调度 + 唯一 SQLite 写者（挂载 `data/`）
-- **runner**：无状态执行节点，只跑 Claude Agent SDK，不挂 `data/`、不读 SQLite、不读 `prompts/`
+- **runner**：无状态执行节点，只跑 Claude Agent SDK；不读 SQLite、不读 `prompts/`、不挂整个 `data/`（仅挂 `data/memory/` 供记忆库读取，见下文「记忆库同步」）
 
 控制面通过 `cfg.yml` 的 `runner.addresses` 静态列表认识 runner：
 
@@ -132,6 +132,21 @@ runner:
 - 达到上限后，旧会话被标记为 `closed`，其 `updated_ts` 不再刷新，随后按 `sys.retention_days`（默认 180 天）到期由定时清理任务调用 SDK 的 `deleteSession` 回收（含 runner 上的会话历史文件）。
 - 配置项位于 `cfg.yml`（或 `cfg.yml.template`）的 `sys` 段，也支持环境变量 `SESSION_MAX_RESUME` / `SESSION_MAX_AGE_DAYS` 覆盖；设为 `0` 表示关闭对应维度的上限检查。
 
+### 登录防爆破
+
+登录接口 `/api/login` 内置三档防爆破防护（`src/routes/login-guard.ts`，内存态、单实例）：
+
+| 档 | 机制 | 默认值 |
+|----|------|--------|
+| 第一档 | 账号 + IP 双维度失败计数与**阶梯锁定** | 连续失败 5 次触发；锁定时长按连续触发次数逐级上升：15min → 30min → 60min → 2h → 4h（封顶） |
+| 第二档 | 登录接口 IP 级全局限流 | 每 IP 每分钟最多 10 次 |
+| 第三档 | 失败后指数退避（带 `Retry-After`） | `2^失败次数` 秒，上限 30 秒 |
+
+- 锁定期间直接返回 `429`，**不再做 bcrypt 比较**（省算力，防 CPU 耗尽型 DoS）。
+- **升级**：每次连续凑满失败阈值并触发锁定，档位 +1；**衰减**：距上次失败超过 24 小时无攻击，档位降回第 1 档（因此「几天后再错」不算连续，不会误升级）。
+- 阈值均为 `login-guard.ts` 顶部的常量，非配置项。
+- IP 取 socket 对端地址，**不信任 `X-Forwarded-For`**（当前部署 dp-agt 前无反向代理）；VPN 用户取 VPN 分配的私网 IP，仍可区分不同用户。若将来在 dp-agt 前增加反向代理，需改为「仅采信来自可信代理的 XFF 最左项」。
+
 ## 任务状态机
 
 任务状态机定义在 `src/types.ts`（状态类型）与 `src/services/task-queue.ts`（转移逻辑）中。
@@ -184,7 +199,8 @@ AI 数字员工/
 │   │   ├── process.ts        # POST /api/v1/:path（通配路由）
 │   │   ├── tasks.ts          # 任务查询/取消
 │   │   ├── admin.ts          # 管理后台 API（接口/模板 CRUD）
-│   │   └── auth.ts           # 登录鉴权
+│   │   ├── auth.ts           # 登录鉴权
+│   │   └── login-guard.ts    # 登录防爆破中间件（限流/阶梯锁定/退避）
 │   ├── runner/
 │   │   └── index.ts          # runner 入口（无状态 SDK 执行节点）
 │   └── services/
@@ -196,6 +212,8 @@ AI 数字员工/
 │       ├── runner-client.ts  # 控制面→runner HTTP 客户端
 │       ├── runner-executor.ts# runner 本地执行器 + 看门狗
 │       ├── runner-protocol.ts# 派发协议帧定义
+│       ├── memory-store.ts   # 记忆库存储（data/memory/）
+│       ├── memory-sync.ts    # 记忆库同步（控制面 → runner）
 │       └── process-tree.ts   # SDK 子进程树定位/强杀（共用）
 ├── web/                      # 管理后台前端（内嵌 SPA）
 ├── prompts/                  # 提示词文件（无需重编译，热更新）
@@ -217,10 +235,11 @@ AI 数字员工/
 
 | 类别 | 目录 | 内容 | 持久化 | 说明 |
 |------|------|------|--------|------|
-| 第 1 类 | `DATA_DIR`（宿主机挂载到 `/app/data`） | `cfg.yml`、`app.db`、`logs/`、`secrets.key` | ✅ 重启保留 | 配置文件、数据库、日志、加密密钥 |
+| 第 1 类 | `DATA_DIR`（宿主机挂载到 `/app/data`） | `cfg.yml`、`app.db`、`logs/`、`secrets.key`、`memory/` | ✅ 重启保留 | 配置文件、数据库、日志、加密密钥、记忆库 |
 | 第 2 类 | `/app/assets`（镜像内，不挂载） | `cfg.csv.template`、`mock.json` | ✅ 随镜像 | 静态模板资源，构建时打入镜像 |
 | 第 3a 类 | `RUNTIME_DIR/claude-config`（宿主机 `data/claude-config` 挂载到 `/app/runtime/claude-config`） | SDK 会话历史 `projects/.../*.jsonl` | ✅ 重启保留 | runner 重建后仍能 resume 同一 linkid 会话 |
 | 第 3b 类 | `RUNTIME_DIR/tasks`（容器内，不挂载） | 每个任务的工作目录（下载文件、CLAUDE.md、上下文快照） | ❌ 重启丢弃 | 任务临时文件，重启后可重新下载/注入 |
+| 第 4 类 | `data/memory`（runner 侧挂载到 `/app/data/memory`） | 记忆库 `.md` 文件（由控制面同步而来） | ✅ 重启保留 | runner 供 Agent 按 CLAUDE.md 索引 Read；控制面是唯一权威源 |
 
 **环境变量**：
 
@@ -234,6 +253,7 @@ AI 数字员工/
 
 - SDK 会话历史写入 `RUNTIME_DIR/claude-config`（通过 `CLAUDE_CONFIG_DIR` 环境变量指定），**不再使用 `~/.claude`**。Docker 部署时该目录 bind mount 到 `data/claude-config`（源目录由 `deploy.sh` 以当前用户预创建，owner 与容器 `HOST_UID` 一致），既避免宿主机 UID 与容器 UID 不一致导致写失败，又保证 runner 重建后会话不丢。
 - `tasks/`（每个任务的 SDK 工作目录，含下载的文件、上下文快照）仍在 `RUNTIME_DIR` 且不挂载，重启后自动丢弃——内含下载的公文等敏感临时文件，丢之可重新下载，不落盘宿主机更安全。
+- **记忆库同步（集群模式）**：控制面是记忆库唯一权威源（`data/memory/`），runner 只挂 `data/memory` 单目录。上传/删除记忆文件后，控制面经 `POST /sync-memory` 全量推送到所有已配置的 runner（逐个尝试、逐个报告），管理后台「记忆管理」页也提供「同步到 Runner」手动重同步按钮。记忆索引注入 CLAUDE.md，故**同步只对新建 session 生效**，已复用的 session 不重读索引。
 
 
 ### 提示词与配置管理（模板管理页面）
