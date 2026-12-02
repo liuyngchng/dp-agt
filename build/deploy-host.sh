@@ -146,6 +146,93 @@ common_env() {
   export RUNNER_GRACE_MS="${RUNNER_GRACE_MS:-60000}"
 }
 
+# ── 遥测域名屏蔽（host 模式无法用 extra_hosts/--add-host，需写宿主机 /etc/hosts） ──
+BLOCK_BEGIN="# ==== dp-agt telemetry block BEGIN (do not edit) ===="
+BLOCK_END="# ==== dp-agt telemetry block END ===="
+
+TELEMETRY_HOSTS=(
+  api.anthropic.com
+  api-staging.anthropic.com
+  anthropic.com
+  www.anthropic.com
+  claude.ai
+  claude.com
+  platform.claude.com
+  code.claude.com
+  downloads.claude.ai
+  docs.anthropic.com
+  status.anthropic.com
+  status.claude.com
+  support.anthropic.com
+  support.claude.com
+  mcp-proxy.anthropic.com
+  microsoft365.mcp.claude.com
+  slack.mcp.claude.com
+  api.datadoghq.com
+  browser-intake-us5-datadoghq.com
+  http-intake.logs.us5.datadoghq.com
+  mcp.amplitude.com
+  mcp.intercom.com
+  mcp.sentry.dev
+  telemetry.googleapis.com
+)
+
+ensure_telemetry_hosts() {
+  [ -f /etc/hosts ] || { warn "/etc/hosts 不存在，跳过遥测域名屏蔽"; return 0; }
+
+  if grep -qF "$BLOCK_BEGIN" /etc/hosts 2>/dev/null; then
+    msg "宿主机 /etc/hosts 已存在遥测屏蔽块，跳过"
+    return 0
+  fi
+
+  local tmpfile
+  tmpfile="$(mktemp)"
+  {
+    echo "$BLOCK_BEGIN"
+    for d in "${TELEMETRY_HOSTS[@]}"; do
+      echo "127.0.0.1 $d"
+      echo "::1       $d"
+    done
+    echo "$BLOCK_END"
+  } > "$tmpfile"
+
+  local as_root=true
+  if [ "$(id -u)" -eq 0 ]; then
+    msg "当前为 root 用户，直接写入宿主机 /etc/hosts（遥测域名屏蔽，共 ${#TELEMETRY_HOSTS[@]} 个域名）"
+  else
+    warn "host 模式容器复用宿主机 /etc/hosts，--add-host/extra_hosts 不可用。"
+    warn "为屏蔽遥测域名（与网桥模式一致），需向宿主机 /etc/hosts 写入 ${#TELEMETRY_HOSTS[@]} 个域名指向 127.0.0.1/::1。"
+    if [ -t 0 ]; then
+      read -r -p "  是否用 sudo 写入宿主机 /etc/hosts？[y/N]: " ANS
+    else
+      ANS="${ANS:-N}"
+    fi
+    case "${ANS:-}" in
+      y|Y|yes|YES)
+        msg "请在 sudo 提示中输入密码以写入 /etc/hosts"
+        sudo -v || { warn "sudo 验证失败，跳过 /etc/hosts 写入"; rm -f "$tmpfile"; return 0; }
+        as_root=false
+        ;;
+      *)
+        warn "已跳过宿主机 /etc/hosts 写入（遥测域名屏蔽不生效，仅靠应用层开关 llm.disable_nonessential_traffic）"
+        rm -f "$tmpfile"
+        return 0
+        ;;
+    esac
+  fi
+
+  local backup="/etc/hosts.bak.$(date +%Y%m%d%H%M%S)"
+  if [ "$as_root" = true ]; then
+    cp -a /etc/hosts "$backup"
+    cat "$tmpfile" >> /etc/hosts
+  else
+    sudo cp -a /etc/hosts "$backup"
+    sudo tee -a /etc/hosts < "$tmpfile" > /dev/null
+  fi
+  rm -f "$tmpfile"
+  msg "已写入宿主机 /etc/hosts（备份: $backup）"
+}
+
 cmd_up() {
   local role="${1:-}"
   [ -z "$role" ] && die "用法: ./build/deploy-host.sh up <control|runner>"
@@ -159,6 +246,7 @@ cmd_up() {
   common_env
 
   ensure_bind_dirs "$role"
+  ensure_telemetry_hosts
   remove_stale_container "$role"
 
   local host_ip
