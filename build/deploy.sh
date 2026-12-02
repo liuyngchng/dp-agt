@@ -34,6 +34,10 @@ export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-$(basename "$PWD")}"
 
 ENV_FILE="data/.runner-env"
 
+# 自定义 llm_net 子网（避开 Docker 默认 172.* 段；可用环境变量覆盖，如 LLM_NET_SUBNET=11.235.0.0/16）
+LLM_NET_SUBNET="${LLM_NET_SUBNET:-11.234.0.0/16}"
+LLM_NET_GATEWAY="${LLM_NET_GATEWAY:-11.234.0.1}"
+
 # ── 工具函数 ────────────────────────────────────────────────────
 msg()  { printf '\n\033[1;32m[deploy]\033[0m %s\n' "$*"; }
 warn() { printf '\n\033[1;33m[deploy]\033[0m %s\n' "$*"; }
@@ -83,10 +87,22 @@ ensure_llm_net() {
     die "未找到 docker 命令，无法管理 llm_net 网桥"
   fi
   if docker network inspect llm_net >/dev/null 2>&1; then
+    # 检查已有网桥的 subnet 是否与期望一致，避免旧网桥（默认 172.x）被复用
+    local current_subnet
+    current_subnet=$(docker network inspect llm_net --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}' 2>/dev/null)
+    if [ "$current_subnet" != "$LLM_NET_SUBNET" ]; then
+      warn "检测到 llm_net 网桥 subnet 为 $current_subnet，需要重建为 $LLM_NET_SUBNET"
+      warn "请先 down 所有 control/runner 容器，然后 docker network rm llm_net，再重新部署"
+      return 1
+    fi
     return 0
   fi
-  msg "检测到 llm_net 网桥不存在，自动创建 (driver=bridge)"
-  docker network create --driver bridge llm_net
+  msg "检测到 llm_net 网桥不存在，自动创建 (driver=bridge, subnet=$LLM_NET_SUBNET)"
+  docker network create \
+    --driver bridge \
+    --subnet="$LLM_NET_SUBNET" \
+    --gateway="$LLM_NET_GATEWAY" \
+    llm_net
 }
 
 # 预创建 compose 里所有 bind mount 的源目录（owner 为当前用户）。
