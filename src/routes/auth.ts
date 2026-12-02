@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { randomBytes, createHmac, timingSafeEqual, createHash } from 'node:crypto';
 import { usersStore, configStore, hashPasswordSync, comparePasswordSync } from '../store.js';
 import { getLogger } from '../logger.js';
+import { loginGuard, recordLoginFailure, recordLoginSuccess, clientIp } from './login-guard.js';
 
 const log = getLogger();
 
@@ -264,8 +265,9 @@ export function createAuthRouter(): Router {
   const router = Router();
 
   // POST /api/login
-  router.post('/api/login', (req: Request, res: Response) => {
+  router.post('/api/login', loginGuard, (req: Request, res: Response) => {
     const { user_name, user_pwd } = (req.body ?? {}) as Record<string, string>;
+    const ip = clientIp(req);
     if (!user_name || !user_pwd) {
       res.status(400).json({ error: '用户名和密码不能为空' });
       return;
@@ -273,16 +275,21 @@ export function createAuthRouter(): Router {
 
     const user = usersStore.get(user_name);
     if (!user) {
-      log.warn({ username: user_name }, 'auth_login_user_not_found');
+      recordLoginFailure(user_name, ip);
+      log.warn({ username: user_name, ip }, 'auth_login_user_not_found');
       res.status(401).json({ error: '用户名或密码错误' });
       return;
     }
 
     if (!comparePasswordSync(user_pwd, user.password_hash)) {
-      log.warn({ username: user_name }, 'auth_login_wrong_password');
+      recordLoginFailure(user_name, ip);
+      log.warn({ username: user_name, ip }, 'auth_login_wrong_password');
       res.status(401).json({ error: '用户名或密码错误' });
       return;
     }
+
+    // 登录成功，清除失败计数
+    recordLoginSuccess(user_name, ip);
 
     // admin 首次登录：2h 内未修改则初始密码失效
     if (user.must_change_pwd) {
