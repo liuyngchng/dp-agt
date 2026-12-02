@@ -384,7 +384,7 @@ export function createAuthRouter(): Router {
     // admin 改密后持久化密钥
     persistSecret();
 
-    log.info({ user: cu.uname }, 'user_password_changed');
+    log.info({ by: cu.uname, from_ip: clientIp(req) }, 'user_password_changed');
     res.json({ status: 'ok' });
   });
 

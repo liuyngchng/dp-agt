@@ -18,6 +18,7 @@ import { proxyGet, proxyDelete, streamRun } from '../services/runner-client.js';
 import { getLogger } from '../logger.js';
 import { nowReadable, fmtLocalTs } from '../time.js';
 import { getCurrentUser, adminOnlyMiddleware, validatePasswordStrength } from './auth.js';
+import { clientIp } from './login-guard.js';
 import { submitTask } from './process.js';
 
 import multer from 'multer';
@@ -178,7 +179,8 @@ export function createAdminRouter(cfg: Config): Router {
     }
 
     const created = interfacesStore.create(name, path, prompt);
-    log.info({ name, path }, 'interface_created');
+    const cu = getCurrentUser(req);
+    log.info({ by: cu?.uname, from_ip: clientIp(req), name, path }, 'interface_created');
     res.json({ code: 0, data: created });
   });
 
@@ -196,7 +198,8 @@ export function createAdminRouter(cfg: Config): Router {
       return;
     }
 
-    log.info({ name, path }, 'interface_updated');
+    const cu = getCurrentUser(req);
+    log.info({ by: cu?.uname, from_ip: clientIp(req), name, path }, 'interface_updated');
     res.json({ code: 0, data: updated });
   });
 
@@ -207,7 +210,8 @@ export function createAdminRouter(cfg: Config): Router {
       res.status(404).json({ code: 1001, message: '访问路径不存在' });
       return;
     }
-    log.info({ id: req.params.id }, 'interface_deleted');
+    const cu = getCurrentUser(req);
+    log.info({ by: cu?.uname, from_ip: clientIp(req), id: req.params.id }, 'interface_deleted');
     res.json({ code: 0, message: '已删除' });
   });
 
@@ -239,15 +243,18 @@ export function createAdminRouter(cfg: Config): Router {
       request_body?: Record<string, unknown>;
     };
 
-    log.debug({ path: interface_path, body: request_body }, 'simulate_request_received');
+    const cu = getCurrentUser(req);
+    const fromIp = clientIp(req);
+
+    log.debug({ by: cu?.uname, from_ip: fromIp, path: interface_path, body: request_body }, 'simulate_request_received');
 
     // 对外接口完全一致的逻辑：校验接口、队列上限、入队
     const result = submitTask(interface_path || '', request_body || {}, cfg);
 
     if (result.status >= 400) {
-      log.warn({ path: interface_path, request: request_body, response: result.body }, 'simulate_request_rejected');
+      log.warn({ by: cu?.uname, from_ip: fromIp, path: interface_path, request: request_body, response: result.body }, 'simulate_request_rejected');
     } else {
-      log.info({ task_id: result.body.task_id, linkid: result.body.linkid, path: interface_path, response: result.body }, 'simulate_task_enqueued');
+      log.info({ by: cu?.uname, from_ip: fromIp, task_id: result.body.task_id, linkid: result.body.linkid, path: interface_path, response: result.body }, 'simulate_task_enqueued');
     }
 
     res.status(result.status).json(result.body);
@@ -297,17 +304,18 @@ export function createAdminRouter(cfg: Config): Router {
   // 取消任务（支持 pending 和 processing）—— 仅管理员
   router.delete('/admin/tasks/:task_id', adminOnlyMiddleware, (req: Request, res: Response) => {
     const { task_id } = req.params;
-    const fromIp = req.ip || '';
+    const from_ip = clientIp(req);
+    const cu = getCurrentUser(req);
     const task = taskLogsStore.get(task_id);
 
     if (!task) {
-      log.warn({ from_ip: fromIp, task_id }, 'admin_cancel_task_not_found');
+      log.warn({ by: cu?.uname, from_ip: from_ip, task_id }, 'admin_cancel_task_not_found');
       res.status(404).json({ code: 1001, message: '任务不存在或已结束' });
       return;
     }
 
     if (task.status !== 'pending' && task.status !== 'processing') {
-      log.warn({ from_ip: fromIp, task_id, status: task.status }, 'admin_cancel_task_rejected');
+      log.warn({ by: cu?.uname, from_ip: from_ip, task_id, status: task.status }, 'admin_cancel_task_rejected');
       res.json({ code: 1001, message: '任务已结束，无法取消' });
       return;
     }
@@ -316,7 +324,7 @@ export function createAdminRouter(cfg: Config): Router {
 
     if (cancelled?.cancelled === 'processing') {
       taskLogsStore.updateStatus(task_id, 'cancelled');
-      log.info({ from_ip: fromIp, task_id, mode: 'processing' }, 'admin_cancel_task_ok');
+      log.info({ by: cu?.uname, from_ip: from_ip, task_id, mode: 'processing' }, 'admin_cancel_task_ok');
       res.json({ code: 0, message: '任务停止中' });
       return;
     }
@@ -327,12 +335,12 @@ export function createAdminRouter(cfg: Config): Router {
         error_message: '任务已被管理员取消',
         finished_at: nowReadable(),
       });
-      log.info({ from_ip: fromIp, task_id, mode: 'pending' }, 'admin_cancel_task_ok');
+      log.info({ by: cu?.uname, from_ip: from_ip, task_id, mode: 'pending' }, 'admin_cancel_task_ok');
       res.json({ code: 0, message: '任务已取消' });
       return;
     }
 
-    log.warn({ from_ip: fromIp, task_id, status: task.status }, 'admin_cancel_task_noop');
+    log.warn({ by: cu?.uname, from_ip: from_ip, task_id, status: task.status }, 'admin_cancel_task_noop');
     res.json({ code: 1001, message: '未找到可取消的任务' });
   });
 
@@ -483,7 +491,8 @@ export function createAdminRouter(cfg: Config): Router {
     // 逻辑删除：该 linkid 下未完成任务标记为 cancelled，session 标记为 closed
     const cancelled = taskLogsStore.cancelByLinkid(session.linkid);
     sessionsStore.close(session_id);
-    log.info({ session_id, linkid: session.linkid, abortedTasks: aborted, cancelledTasks: cancelled }, 'session_deleted');
+    const cu = getCurrentUser(req);
+    log.info({ by: cu?.uname, from_ip: clientIp(req), session_id, linkid: session.linkid, abortedTasks: aborted, cancelledTasks: cancelled }, 'session_deleted');
     res.json({ code: 0, message: '已删除' });
   });
 
@@ -682,6 +691,8 @@ export function createAdminRouter(cfg: Config): Router {
       res.status(400).json({ code: 1001, message: '缺少 message' });
       return;
     }
+    const cu = getCurrentUser(req);
+    const fromIp = clientIp(req);
     const linkid = 'chat-' + uuidv4();
     const workDir = join(cfg.sys.runtime_dir, 'tasks', sanitizeLinkid(linkid));
     try {
@@ -689,7 +700,7 @@ export function createAdminRouter(cfg: Config): Router {
       writeFileSync(join(workDir, 'CLAUDE.md'), await buildClaudeMd(cfg.sys.data_dir), 'utf8');
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      log.error({ linkid, workDir, error: msg }, 'chat_new_workdir_failed');
+      log.error({ by: cu?.uname, from_ip: fromIp, linkid, workDir, error: msg }, 'chat_new_workdir_failed');
       res.status(500).json({ code: 1001, message: '创建聊天工作目录失败: ' + msg });
       return;
     }
@@ -720,14 +731,14 @@ export function createAdminRouter(cfg: Config): Router {
         if (!capturedSessionId && typeof sid === 'string' && sid) {
           capturedSessionId = sid;
           sessionsStore.upsert(sid, linkid);
-          log.info({ sessionId: sid, linkid, workDir }, 'chat_new_session_created');
+          log.info({ by: cu?.uname, from_ip: fromIp, sessionId: sid, linkid, workDir }, 'chat_new_session_created');
         }
         sendSSE(res, m);
       }
       sendSSE(res, { type: 'end', session_id: capturedSessionId, linkid });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      log.error({ linkid, workDir, error: msg }, 'chat_new_error');
+      log.error({ by: cu?.uname, from_ip: fromIp, linkid, workDir, error: msg }, 'chat_new_error');
       sendSSE(res, { type: 'error', message: msg });
     }
     res.end();
@@ -741,9 +752,11 @@ export function createAdminRouter(cfg: Config): Router {
       res.status(400).json({ code: 1001, message: '缺少 session_id 或 message' });
       return;
     }
+    const cu = getCurrentUser(req);
+    const fromIp = clientIp(req);
     const session = sessionsStore.get(session_id);
     if (!session) {
-      log.warn({ session_id }, 'chat_session_not_found');
+      log.warn({ by: cu?.uname, from_ip: fromIp, session_id }, 'chat_session_not_found');
       res.status(404).json({ code: 1001, message: '会话不存在' });
       return;
     }
@@ -781,7 +794,7 @@ export function createAdminRouter(cfg: Config): Router {
         env: buildEnv(cfg, true) as Record<string, string>,
       };
 
-      log.info({ session_id, linkid, runnerId, runnerAddr }, 'session_chat_dispatch_runner');
+      log.info({ by: cu?.uname, from_ip: fromIp, session_id, linkid, runnerId, runnerAddr }, 'session_chat_dispatch_runner');
 
       const httpCfg = getRunnerHttpConfig();
       markDispatched(runnerId);
@@ -820,7 +833,7 @@ export function createAdminRouter(cfg: Config): Router {
 
     // 本机 session：控制面本地直接续跑
     const workDir = join(cfg.sys.runtime_dir, 'tasks', sanitizeLinkid(linkid));
-    log.info({ session_id, linkid, workDir, dirExists: existsSync(workDir) }, 'session_chat_start');
+    log.info({ by: cu?.uname, from_ip: fromIp, session_id, linkid, workDir, dirExists: existsSync(workDir) }, 'session_chat_start');
 
     try {
       const q = query({
@@ -1009,7 +1022,8 @@ export function createAdminRouter(cfg: Config): Router {
         configStore.set('api_auth_token', hash, '对外 API 认证 Token（SHA-256 哈希）');
       }
     }
-    log.info({ sys_name: sys?.name, api_auth_enabled: api?.auth_enabled }, 'admin_update_sys_config');
+    const cu = getCurrentUser(req);
+    log.info({ by: cu?.uname, from_ip: clientIp(req), sys_name: sys?.name, api_auth_enabled: api?.auth_enabled }, 'admin_update_sys_config');
     res.json({ code: 0, message: '保存成功' });
   });
 
@@ -1057,7 +1071,7 @@ export function createAdminRouter(cfg: Config): Router {
     }
 
     const cu = getCurrentUser(req);
-    log.info({ admin: cu?.uname, target: user_name, role }, 'admin_create_user');
+    log.info({ by: cu?.uname, from_ip: clientIp(req), target: user_name, role }, 'admin_create_user');
     res.json({ code: 0, message: '添加成功' });
   });
 
@@ -1073,7 +1087,7 @@ export function createAdminRouter(cfg: Config): Router {
       return;
     }
     const cu = getCurrentUser(req);
-    log.info({ admin: cu?.uname, target: username }, 'admin_delete_user');
+    log.info({ by: cu?.uname, from_ip: clientIp(req), target: username }, 'admin_delete_user');
     res.json({ code: 0, message: '已删除' });
   });
 
@@ -1136,7 +1150,8 @@ export function createAdminRouter(cfg: Config): Router {
     promptConfigStore.clearAll();
     const count = promptConfigStore.importRows(rows);
 
-    log.info({ count, keys: rows.map(r => r.key) }, 'prompt_config_csv_uploaded');
+    const cu = getCurrentUser(req);
+    log.info({ by: cu?.uname, from_ip: clientIp(req), count, keys: rows.map(r => r.key) }, 'prompt_config_csv_uploaded');
     res.json({ code: 0, data: { imported: count, keys: rows.map(r => r.key) } });
   });
 
@@ -1174,7 +1189,8 @@ export function createAdminRouter(cfg: Config): Router {
   // 清空配置
   router.delete('/admin/prompt-config', (_req: Request, res: Response) => {
     promptConfigStore.clearAll();
-    log.info('prompt_config_cleared');
+    const cu = getCurrentUser(_req);
+    log.info({ by: cu?.uname, from_ip: clientIp(_req) }, 'prompt_config_cleared');
     res.json({ code: 0, message: '已清空' });
   });
 
@@ -1195,7 +1211,8 @@ export function createAdminRouter(cfg: Config): Router {
     }
 
     promptConfigStore.upsertItem(key, value, note);
-    log.info({ key }, 'prompt_config_item_upserted');
+    const cu = getCurrentUser(req);
+    log.info({ by: cu?.uname, from_ip: clientIp(req), key }, 'prompt_config_item_upserted');
     res.json({ code: 0, data: { key } });
   });
 
@@ -1207,7 +1224,8 @@ export function createAdminRouter(cfg: Config): Router {
       res.status(404).json({ code: 1001, message: '配置项不存在' });
       return;
     }
-    log.info({ key }, 'prompt_config_item_deleted');
+    const cu = getCurrentUser(req);
+    log.info({ by: cu?.uname, from_ip: clientIp(req), key }, 'prompt_config_item_deleted');
     res.json({ code: 0, message: '已删除' });
   });
 
@@ -1361,7 +1379,8 @@ export function createAdminRouter(cfg: Config): Router {
         writeFileSync(dest, content);
       }
     } catch (err) {
-      log.error({ err }, 'prompt_archive_write_failed');
+      const cu = getCurrentUser(req);
+      log.error({ by: cu?.uname, from_ip: clientIp(req), err }, 'prompt_archive_write_failed');
       res.status(500).json({ code: 1001, message: '写入提示词目录失败，请检查服务端目录权限' });
       return;
     }
@@ -1371,7 +1390,8 @@ export function createAdminRouter(cfg: Config): Router {
     syncInterfacesFromPrompts(pfs.map(pf => ({ filename: pf.filename, path: pf.path, name: pf.name })));
 
     const fileList = Object.keys(files);
-    log.info({ files: fileList, warnings }, 'prompt_archive_uploaded');
+    const cu = getCurrentUser(req);
+    log.info({ by: cu?.uname, from_ip: clientIp(req), files: fileList, warnings }, 'prompt_archive_uploaded');
     res.json({ code: 0, data: { files: fileList, total: fileList.length, warnings } });
   });
 
@@ -1594,14 +1614,15 @@ export function createAdminRouter(cfg: Config): Router {
       } catch { /* skip invalid */ }
     }
 
-    log.info({ uploaded }, 'memory_uploaded');
+    const cu = getCurrentUser(req);
+    log.info({ by: cu?.uname, from_ip: clientIp(req), uploaded }, 'memory_uploaded');
 
     // 上传后自动全量推送到所有已配置的 runner（新 session 才生效；失败不阻塞上传结果）。
     let sync = null;
     try {
       sync = await syncMemoryToRunners(cfg.sys.data_dir, getRunnerHttpConfig());
     } catch (err) {
-      log.warn({ error: String(err) }, 'memory_sync_after_upload_failed');
+      log.warn({ by: cu?.uname, from_ip: clientIp(req), error: String(err) }, 'memory_sync_after_upload_failed');
     }
 
     res.json({ code: 0, data: { files: uploaded, total: uploaded.length, sync } });
@@ -1614,11 +1635,12 @@ export function createAdminRouter(cfg: Config): Router {
       res.status(404).json({ code: 1001, message: '记忆文件不存在' });
       return;
     }
-    log.info({ filename: req.params.filename }, 'memory_deleted');
+    const cu = getCurrentUser(req);
+    log.info({ by: cu?.uname, from_ip: clientIp(req), filename: req.params.filename }, 'memory_deleted');
 
     // 删除后自动全量推送到所有已配置的 runner（保持两侧一致）
     syncMemoryToRunners(cfg.sys.data_dir, getRunnerHttpConfig())
-      .catch((err) => log.warn({ error: String(err) }, 'memory_sync_after_delete_failed'));
+      .catch((err) => log.warn({ by: cu?.uname, from_ip: clientIp(req), error: String(err) }, 'memory_sync_after_delete_failed'));
 
     res.json({ code: 0, message: '已删除' });
   });
@@ -1626,6 +1648,8 @@ export function createAdminRouter(cfg: Config): Router {
   // 手动强制同步：把控制面记忆库推送到所有已配置的 runner（逐个尝试）
   router.post('/admin/memory/sync', async (_req: Request, res: Response) => {
     const result = await syncMemoryToRunners(cfg.sys.data_dir, getRunnerHttpConfig());
+    const cu = getCurrentUser(_req);
+    log.info({ by: cu?.uname, from_ip: clientIp(_req), ...result }, 'memory_sync_manual');
     res.json({ code: 0, data: result });
   });
 
@@ -1782,7 +1806,8 @@ export function createAdminRouter(cfg: Config): Router {
     }
 
     const jobId = createExportJob({ startAt: start, endAt: end, startTs: v.startTs, endTs: v.endTs, format: 'csv' }, exportsDir);
-    log.info({ jobId, start, end, rows: v.count }, 'task_logs_export_created');
+    const cu = getCurrentUser(req);
+    log.info({ by: cu?.uname, from_ip: clientIp(req), jobId, start, end, rows: v.count }, 'task_logs_export_created');
     res.json({ code: 0, data: { job_id: jobId, status: 'running', row_count: v.count } });
   });
 
@@ -1837,7 +1862,8 @@ export function createAdminRouter(cfg: Config): Router {
       if (!res.headersSent) res.status(500).json({ code: 1001, message: '读取导出文件失败' });
     });
     readStream.pipe(res);
-    log.info({ job_id: job.id, file: job.file_name }, 'task_logs_export_downloaded');
+    const cu = getCurrentUser(req);
+    log.info({ by: cu?.uname, from_ip: clientIp(req), job_id: job.id, file: job.file_name }, 'task_logs_export_downloaded');
   });
 
   // 删除导出任务（含产物文件）
@@ -1851,7 +1877,8 @@ export function createAdminRouter(cfg: Config): Router {
       try { rmSync(job.file_path, { force: true }); } catch { /* 删除失败不阻塞 */ }
     }
     exportJobsStore.remove(job.id);
-    log.info({ job_id: job.id }, 'task_logs_export_job_deleted');
+    const cu = getCurrentUser(req);
+    log.info({ by: cu?.uname, from_ip: clientIp(req), job_id: job.id }, 'task_logs_export_job_deleted');
     res.json({ code: 0, message: '已删除' });
   });
 
@@ -1901,7 +1928,8 @@ export function createAdminRouter(cfg: Config): Router {
       db.prepare(`DELETE FROM sqlite_sequence WHERE name = ?`).run(id);
     } catch { /* 无该序列则忽略 */ }
 
-    log.info({ table: id, deleted }, 'data_table_cleared');
+    const cu = getCurrentUser(req);
+    log.info({ by: cu?.uname, from_ip: clientIp(req), table: id, deleted }, 'data_table_cleared');
     res.json({ code: 0, message: `已清空 ${deleted} 条记录`, deleted });
   });
 
@@ -1918,7 +1946,7 @@ export function createAdminRouter(cfg: Config): Router {
       db.pragma('journal_mode = WAL');   // 切回 WAL
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      log.error({ error: msg }, 'vacuum_failed');
+      log.error({ by: getCurrentUser(_req)?.uname, from_ip: clientIp(_req), error: msg }, 'vacuum_failed');
       res.status(500).json({ code: 1001, message: '压缩失败: ' + msg });
       return;
     }
@@ -1928,7 +1956,8 @@ export function createAdminRouter(cfg: Config): Router {
 
     const shrunk = beforeSize - afterSize;
     const pct = beforeSize > 0 ? ((shrunk / beforeSize) * 100).toFixed(1) : '0';
-    log.info({ beforeSize, afterSize, shrunk, pct }, 'vacuum_ok');
+    const cu = getCurrentUser(_req);
+    log.info({ by: cu?.uname, from_ip: clientIp(_req), beforeSize, afterSize, shrunk, pct }, 'vacuum_ok');
     res.json({ code: 0, message: `压缩完成：${fmtSize(beforeSize)} → ${fmtSize(afterSize)}，回收 ${fmtSize(Math.max(0, shrunk))}（${pct}%）` });
   });
 
@@ -1953,7 +1982,8 @@ export function createAdminRouter(cfg: Config): Router {
     // doc-util 使用自签名 HTTPS 证书，禁用证书校验（与 Agent 侧 curl -k 一致）
     // Node 原生 http(s).request 默认直连、不读 HTTP_PROXY/HTTPS_PROXY，天然绕过代理
     const doReq = target.protocol === 'https:' ? httpsRequest : httpRequest;
-    const fromIp = req.ip || '';
+    const fromIp = clientIp(req);
+    const cu = getCurrentUser(req);
 
     const proxyReq = doReq({
       protocol: target.protocol,
@@ -1970,10 +2000,10 @@ export function createAdminRouter(cfg: Config): Router {
       proxyRes.on('end', () => {
         const body = Buffer.concat(chunks).toString('utf8');
         if (proxyRes.statusCode === 200) {
-          log.info({ from_ip: fromIp, baseUrl, status: proxyRes.statusCode }, 'doc_util_cache_cleared');
+          log.info({ by: cu?.uname, from_ip: fromIp, baseUrl, status: proxyRes.statusCode }, 'doc_util_cache_cleared');
           res.json({ code: 0, message: '缓存已清空', upstream: safeParse(body) });
         } else {
-          log.warn({ from_ip: fromIp, baseUrl, status: proxyRes.statusCode, body }, 'doc_util_cache_clear_failed');
+          log.warn({ by: cu?.uname, from_ip: fromIp, baseUrl, status: proxyRes.statusCode, body }, 'doc_util_cache_clear_failed');
           res.status(502).json({ code: 1001, message: 'doc-util 返回错误: ' + (proxyRes.statusCode || '未知') });
         }
       });
@@ -1983,7 +2013,7 @@ export function createAdminRouter(cfg: Config): Router {
       proxyReq.destroy(new Error('请求 doc-util 超时'));
     });
     proxyReq.on('error', (err) => {
-      log.warn({ from_ip: fromIp, baseUrl, error: err.message }, 'doc_util_cache_clear_error');
+      log.warn({ by: cu?.uname, from_ip: fromIp, baseUrl, error: err.message }, 'doc_util_cache_clear_error');
       res.status(502).json({ code: 1001, message: '请求 doc-util 失败: ' + err.message });
     });
     proxyReq.end();
