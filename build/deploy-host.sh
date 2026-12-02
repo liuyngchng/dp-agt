@@ -99,7 +99,7 @@ ensure_bind_dirs() {
   local role="$1"
   local dirs=("${PROJ_ROOT}/data")
   if [ "$role" = "runner" ]; then
-    dirs=("${PROJ_ROOT}/data/logs" "${PROJ_ROOT}/data/claude-config")
+    dirs=("${PROJ_ROOT}/data/logs" "${PROJ_ROOT}/data/claude-config" "${PROJ_ROOT}/data/memory")
   fi
   local d
   for d in "${dirs[@]}"; do
@@ -293,6 +293,7 @@ cmd_up() {
       -e RUNNER_TOKEN="${RUNNER_TOKEN}" \
       -v "${PROJ_ROOT}/data/logs:/app/runtime/logs" \
       -v "${PROJ_ROOT}/data/claude-config:/app/runtime/claude-config" \
+      -v "${PROJ_ROOT}/data/memory:/app/data/memory" \
       "dp-agt:${IMAGE_TAG}" \
       node dist/runner.js
 

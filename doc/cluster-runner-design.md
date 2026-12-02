@@ -49,7 +49,7 @@
 
 **核心原则**
 
-1. **runner 完全无状态、无配置、无密钥**：不读 SQLite、不读 `secrets.key`、不读 `prompts/`、不读 `data/memory/`。所有它需要的东西（渲染好的 prompt、完整 CLAUDE.md、环境变量、resume session id、模型参数）都由控制面在派发请求里一次性下发。
+1. **runner 完全无状态、无配置、无密钥**：不读 SQLite、不读 `secrets.key`、不读 `prompts/`。所有它需要的东西（渲染好的 prompt、完整 CLAUDE.md、环境变量、resume session id、模型参数）都由控制面在派发请求里一次性下发。**唯一例外是记忆库**：CLAUDE.md 里的记忆索引指向 `data/memory` 绝对路径，故 runner 仅挂载 `data/memory` 单目录，由控制面经 `POST /sync-memory` 全量推送（上传/删除记忆后自动触发 + 后台手动重同步兜底）。
 2. **控制面是唯一写库者**：SQLite 保持单写者，`task-queue` / `sse-bus` 内存态继续当作权威，不需要为跨进程一致性引入新机制。
 3. **runner 上只保留「执行态」**：`active` Map、滑动超时、看门狗、`killTaskProcessTree` 从控制面「搬家」到 runner（它们本来就只跟 SDK 子进程打交道）。
 4. **linkid 亲和**：同一 `linkid` 永远路由到同一个 runner（用 `sessions.runner_id` 记住），session resume 语义原样保留。
@@ -409,7 +409,7 @@ services:
 ```
 
 - 只有控制面挂 `data/`（`cfg.yml` / `app.db` / `secrets.key` / `memory/` / 日志）。
-- runner 只挂空 `runtime/`（或不挂，用容器内卷）。
+- runner 只挂 `runtime/logs` + `runtime/claude-config`（会话持久化）与 `data/memory`（记忆库同步落点）；任务 workdir 仍在容器临时层。
 - 控制面与 runner 在同一个 docker network，runner 不映射宿主机端口。
 
 ---

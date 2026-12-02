@@ -68,6 +68,22 @@ export function listMemories(dataDir: string): MemoryItem[] {
   return items;
 }
 
+/** 读取全部记忆文件内容（用于控制面 → runner 全量同步），返回 文件名 → 内容 */
+export function readAllMemories(dataDir: string): Record<string, string> {
+  const dir = getMemoryDir(dataDir);
+  const out: Record<string, string> = {};
+  if (!exists(dir)) return out;
+  for (const entry of readdirSync(dir)) {
+    if (!entry.endsWith('.md')) continue;
+    const full = join(dir, entry);
+    if (!statSync(full).isFile()) continue;
+    try {
+      out[entry] = readFileSync(full, 'utf8');
+    } catch { /* skip */ }
+  }
+  return out;
+}
+
 /** 读取单个记忆文件内容 */
 export function getMemory(dataDir: string, filename: string): string | null {
   const safe = sanitizeFilename(filename);

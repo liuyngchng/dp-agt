@@ -60,6 +60,9 @@ services:
       # 仍能 resume 同一 linkid 的会话，否则重启必触发 resume-gone 降级为新建。
       - ../data/logs:/app/runtime/logs
       - ../data/claude-config:/app/runtime/claude-config
+      # 记忆库：控制面经 /sync-memory 推送到 runner 本地 /app/data/memory/，
+      # 供 Agent 按 CLAUDE.md 索引 Read（挂载保证 runner 重建后不丢，无需重新同步）。
+      - ../data/memory:/app/data/memory
     ports:
       - "${RUNNER_PORT:-21001}:${RUNNER_PORT:-21001}"
     extra_hosts: *extra-hosts

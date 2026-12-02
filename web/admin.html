@@ -160,6 +160,10 @@
 
                 <!-- Tab 1：文件列表 -->
                 <div class="sub-panel active" id="sub-memory-list">
+                    <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
+                        <button class="cfg-btn cfg-btn-save" onclick="syncMemoryToRunners()"><i class="fas fa-sync-alt"></i> 同步到 Runner</button>
+                        <span id="memorySyncResult" style="font-size:0.85rem;color:#888;">上传/删除后自动同步；新 session 生效。</span>
+                    </div>
                     <div class="table-scroll">
                         <table class="result-table">
                             <thead><tr><th class="col-seq">序号</th><th>文件名</th><th>标题</th><th>大小</th><th class="col-action">操作</th></tr></thead>

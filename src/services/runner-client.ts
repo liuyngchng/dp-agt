@@ -102,6 +102,17 @@ export async function cancelRunnerTask(addr: string, taskId: string, cfg: Runner
   return r.statusCode === 200;
 }
 
+/** POST /sync-memory — 把控制面的记忆库全量推送到 runner 本地 */
+export async function syncRunnerMemory(
+  addr: string,
+  targetDir: string,
+  files: Record<string, string>,
+  cfg: RunnerHttpConfig,
+): Promise<void> {
+  const r = await doRequest('POST', addr, '/sync-memory', { target_dir: targetDir, files }, cfg);
+  if (r.statusCode !== 200) throw new Error('runner sync-memory 返回 ' + r.statusCode);
+}
+
 /**
  * POST /run（长连接 NDJSON 流）
  * 回调 onFrame 逐帧接收，onEnd 收尾（正常结束 / 连接断开 / 出错）。

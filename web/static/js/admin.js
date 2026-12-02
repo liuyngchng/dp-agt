@@ -397,9 +397,30 @@ async function uploadMemory() {
         resultEl.innerHTML = '<span style="color:#e53935;">✗ ' + escHtml(json.message || '上传失败') + '</span>';
         return;
     }
-    resultEl.innerHTML = '<span style="color:#2e7d32;">✓ 已上传 ' + json.data.total + ' 个文件: ' + escHtml((json.data.files || []).join(', ')) + '</span>';
+    const uploaded = json.data.files || [];
+    resultEl.innerHTML = '<span style="color:#2e7d32;">✓ 已上传 ' + json.data.total + ' 个文件: ' + escHtml(uploaded.join(', ')) + '</span>'
+        + '<div style="margin-top:6px;">' + renderSyncResult(json.data.sync) + '</div>';
     toast('记忆文件已上传');
     switchMemoryTab('list');
+}
+
+function renderSyncResult(d) {
+    if (!d) return '';
+    const parts = d.details || [];
+    const total = d.total ?? 0, ok = d.ok ?? 0, failed = d.failed ?? 0;
+    // 未配置任何 runner（单机模式）：无需同步，不提示
+    if (total === 0) return '';
+    let html = '同步：共 ' + total + ' 台，成功 ' + ok + ' 台，失败 ' + failed + ' 台。';
+    if (parts.length > 0) {
+        html += ' ' + parts.map(p => {
+            const downTag = p.status === 'down' ? '<span style="color:#b7791f;">[down]</span> ' : '';
+            return p.ok
+                ? '<span style="color:#2e7d32;">' + downTag + escHtml(p.runner) + '✓</span>'
+                : '<span style="color:#e53935;">' + downTag + escHtml(p.runner) + '✗(' + escHtml(p.error || '失败') + ')</span>';
+        }).join('，');
+    }
+    if (failed > 0) html += ' <span style="color:#b7791f;">（失败/未上线的 Runner 请在心跳恢复后手动重同步）</span>';
+    return html;
 }
 
 async function previewMemory(filename) {
@@ -435,6 +456,29 @@ async function deleteMemoryFile(filename) {
         loadMemories();
     } catch (err) {
         toast('删除失败: ' + err.message, 'error');
+    }
+}
+
+async function syncMemoryToRunners() {
+    const resultEl = document.getElementById('memorySyncResult');
+    if (resultEl) resultEl.innerHTML = '<span style="color:#888;">正在同步到各 Runner…</span>';
+    try {
+        const res = await fetch(API + '/memory/sync', { method: 'POST' });
+        const json = await res.json();
+        if (json.code !== 0) {
+            if (resultEl) resultEl.innerHTML = '<span style="color:#e53935;">✗ 同步失败: ' + escHtml(json.message || '未知错误') + '</span>';
+            toast('同步失败', 'error');
+            return;
+        }
+        const d = json.data || {};
+        const failed = d.failed ?? 0;
+        let html = renderSyncResult(d);
+        if (!html) html = '当前未配置任何 Runner（单机模式），无需同步。';
+        if (resultEl) resultEl.innerHTML = html;
+        toast(failed === 0 ? '同步完成' : '部分 Runner 同步失败', failed === 0 ? 'success' : 'error');
+    } catch (err) {
+        if (resultEl) resultEl.innerHTML = '<span style="color:#e53935;">✗ 同步失败: ' + escHtml(err.message) + '</span>';
+        toast('同步失败: ' + err.message, 'error');
     }
 }
 

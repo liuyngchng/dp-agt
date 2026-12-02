@@ -28,6 +28,7 @@ import { loadPromptFromDisk, rescanPromptsDir, listAllPromptFiles } from '../ser
 import { buildEnv, buildClaudeMd } from '../services/sdk-runner.js';
 import { buildOutputOnlyEvents, renderHistoryHtml, renderHistoryMd } from '../services/timeline.js';
 import { listMemories, getMemory, saveMemory, deleteMemory, ensureMemoryDir } from '../services/memory-store.js';
+import { syncMemoryToRunners } from '../services/memory-sync.js';
 import { xmindToMarkdown } from '../services/xmind.js';
 import { validateExportRange, createExportJob } from '../services/task-export.js';
 import { syncInterfacesFromPrompts } from '../store.js';import type { Config } from '../config.js';
@@ -1594,7 +1595,16 @@ export function createAdminRouter(cfg: Config): Router {
     }
 
     log.info({ uploaded }, 'memory_uploaded');
-    res.json({ code: 0, data: { files: uploaded, total: uploaded.length } });
+
+    // 上传后自动全量推送到所有已配置的 runner（新 session 才生效；失败不阻塞上传结果）。
+    let sync = null;
+    try {
+      sync = await syncMemoryToRunners(cfg.sys.data_dir, getRunnerHttpConfig());
+    } catch (err) {
+      log.warn({ error: String(err) }, 'memory_sync_after_upload_failed');
+    }
+
+    res.json({ code: 0, data: { files: uploaded, total: uploaded.length, sync } });
   });
 
   // 删除记忆文件
@@ -1605,7 +1615,18 @@ export function createAdminRouter(cfg: Config): Router {
       return;
     }
     log.info({ filename: req.params.filename }, 'memory_deleted');
+
+    // 删除后自动全量推送到所有已配置的 runner（保持两侧一致）
+    syncMemoryToRunners(cfg.sys.data_dir, getRunnerHttpConfig())
+      .catch((err) => log.warn({ error: String(err) }, 'memory_sync_after_delete_failed'));
+
     res.json({ code: 0, message: '已删除' });
+  });
+
+  // 手动强制同步：把控制面记忆库推送到所有已配置的 runner（逐个尝试）
+  router.post('/admin/memory/sync', async (_req: Request, res: Response) => {
+    const result = await syncMemoryToRunners(cfg.sys.data_dir, getRunnerHttpConfig());
+    res.json({ code: 0, data: result });
   });
 
   // ---- 数据管理（仅管理员） ----

@@ -82,6 +82,14 @@ RUN tar -xJf /tmp/node-v22.23.2-linux-x64.tar.xz -C /usr/local --strip-component
 RUN userdel -r ubuntu 2>/dev/null || true \
     && useradd -r -m -d /home/agent -u 1000 -s /bin/bash agent
 
+# 容器可能以任意 HOST_UID/HOST_GID 运行（deploy.sh --user $HOST_UID），
+# 而 /home/agent 是 useradd 按 uid 1000 创建的 700 目录、.bashrc 属主也是 1000。
+# 其它 uid 的进程 source /home/agent/.bashrc 时就会报 Permission denied
+# （会话记录里每条 shell 都带 /bin/bash: /home/agent/.bashrc: Permission denied）。
+# 把 home 与 shell 配置放开为 world-readable，消除噪声。
+RUN chmod 755 /home/agent \
+    && chmod 644 /home/agent/.bashrc /home/agent/.profile /home/agent/.bash_logout 2>/dev/null || true
+
 USER agent
 ENV HOME=/home/agent
 

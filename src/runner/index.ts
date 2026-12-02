@@ -13,7 +13,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer as createHttpsServer, Server as HttpsServer } from 'node:https';
 import { createServer as createHttpServer, Server as HttpServer } from 'node:http';
-import { resolve, join } from 'node:path';
+import { resolve, join, sep } from 'node:path';
 import express from 'express';
 import type { Request, Response } from 'express';
 import { timingSafeEqual, createHash } from 'node:crypto';
@@ -21,7 +21,7 @@ import { getLogger } from '../logger.js';
 import { initLogger } from '../logger.js';
 import { runnerExecute, runnerCancelTask, runnerRunningCount, runnerCancelByLinkid } from '../services/runner-executor.js';
 import { mkdir } from 'node:fs/promises';
-import { existsSync as exists, readdirSync, statSync, lstatSync, createReadStream, rmSync } from 'node:fs';
+import { existsSync as exists, readdirSync, statSync, lstatSync, createReadStream, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
 import { sanitizeDirName } from '../services/sdk-core.js';
 import { nowReadable } from '../time.js';
@@ -31,6 +31,10 @@ const log = getLogger();
 
 // ── 运行时配置（环境变量，无 cfg.yml / SQLite） ──
 const RUNTIME_DIR = process.env.RUNTIME_DIR || resolve(process.cwd(), 'runtime');
+// 记忆库落地目录的父目录（runner 无 data 卷，仅 memory 子目录挂载于此）。
+// CLAUDE.md 里注入的记忆索引路径由控制面的 data_dir 决定（默认 /app/data/memory），
+// 控制面同步时会把该绝对路径作为 target_dir 下发，这里用同一父目录做白名单校验。
+const MEMORY_BASE = process.env.RUNNER_MEMORY_BASE || '/app/data';
 const PORT = parseInt(process.env.RUNNER_PORT || '21001', 10);
 const CAPACITY = parseInt(process.env.RUNNER_MAX_CONCURRENT || '8', 10);
 const TIMEOUT_MS = parseInt(process.env.RUNNER_TIMEOUT_MS || '600000', 10);
@@ -144,6 +148,57 @@ app.post('/cancel', (req: Request, res: Response) => {
   const ok = runnerCancelTask(task_id);
   log.info({ task_id, ok }, 'runner_cancel_task');
   res.json({ ok });
+});
+
+// 同步记忆库：控制面把 data/memory/ 全量推送到 runner 本地，供 Agent 按 CLAUDE.md 索引 Read。
+// 全量替换语义：删除清单外的旧 .md，再逐个覆盖写入（单文件原子落盘）。
+app.post('/sync-memory', (req: Request, res: Response) => {
+  const { target_dir, files } = req.body as { target_dir?: string; files?: Record<string, string> };
+  if (!target_dir || typeof target_dir !== 'string' || !files || typeof files !== 'object') {
+    res.status(400).json({ error: '缺少 target_dir 或 files' });
+    return;
+  }
+
+  // 目标目录只允许落在 MEMORY_BASE 之内，避免被构造为任意路径写入。
+  const resolvedTarget = resolve(target_dir);
+  const resolvedBase = resolve(MEMORY_BASE);
+  if (!resolvedTarget.startsWith(resolvedBase + sep) && resolvedTarget !== resolvedBase) {
+    res.status(403).json({ error: 'target_dir 非法' });
+    return;
+  }
+
+  // 临时目录必须与目标目录同文件系统（bind mount 与容器 overlay 之间 rename 会 EXDEV），
+  // 但 /app/data 父目录是 Docker 按 root 自动创建的、容器内非 root 不可写，无法放那里。
+  // 记忆文件都是小体积 .md，采用原地全量替换：先把不在新清单里的旧文件删掉，
+  // 再逐个覆盖写入新内容（单个 writeFileSync 原子落盘），避免引入跨 FS rename。
+  try {
+    mkdirSync(resolvedTarget, { recursive: true });
+
+    // 删除本次清单之外的旧 .md（实现「删除」同步）
+    let existing: string[] = [];
+    try { existing = readdirSync(resolvedTarget); } catch { /* 目录刚建 */ }
+    for (const old of existing) {
+      if (old.endsWith('.md') && !(old in files)) {
+        try { rmSync(join(resolvedTarget, old), { force: true }); } catch { /* ignore */ }
+      }
+    }
+
+    // 写入/覆盖每个文件
+    for (const [name, content] of Object.entries(files)) {
+      // 只接受 .md，且拒绝路径穿越（name 只能是纯文件名）
+      if (!name.endsWith('.md')) continue;
+      const safe = name.replace(/\\/g, '/').split('/').pop() || '';
+      if (!safe || safe === '.' || safe === '..' || safe !== name) continue;
+      writeFileSync(join(resolvedTarget, safe), String(content), 'utf8');
+    }
+
+    log.info({ target_dir: resolvedTarget, files: Object.keys(files).length }, 'runner_memory_synced');
+    res.json({ code: 0, message: '已同步', count: Object.keys(files).length });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    log.error({ target_dir: resolvedTarget, error: msg }, 'runner_memory_sync_failed');
+    res.status(500).json({ error: '同步失败: ' + msg });
+  }
 });
 
 // 会话消息（一次性拉取）—— runner 无 sessions 表，用 linkid 定位 workdir、query 传 session_id
