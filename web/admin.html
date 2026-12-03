@@ -25,32 +25,34 @@
         <nav class="cfg-sidebar" id="cfgSidebar"></nav>
 
         <div class="cfg-content">
-            <!-- ========== 访问路径管理 ========== -->
+            <!-- ========== 访问路径 ========== -->
+            <div class="cfg-section" id="section-paths">
+                <h2><i class="fas fa-list"></i> 访问路径</h2>
+                <p>目录结构即访问路径。例如 <code>doc/classify.md</code> → 访问路径 <code>doc/classify</code>。<code>claude-md.md</code> 和 <code>sections/</code> 不作为访问路径。</p>
+
+                <div class="table-scroll">
+                    <table class="result-table">
+                        <thead><tr><th class="col-seq">序号</th><th>功能</th><th>访问路径</th><th>更新时间</th></tr></thead>
+                        <tbody id="ifacesTbody"><tr><td colspan="4" style="text-align:center;color:#999;">加载中...</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ========== 模板管理 ========== -->
             <div class="cfg-section" id="section-interfaces">
                 <h2><i class="fas fa-brain"></i> 模板管理</h2>
                 <p>提示词统一存放在 <code>prompts/</code> 目录，通过文件包上传 / 下载离线编辑。配置项（接口地址、密钥等）通过 CSV 单向上传，加密存储。</p>
 
                 <!-- 横向子 tab -->
                 <div class="sub-tabs" style="display:flex;gap:8px;margin:20px 0 24px;border-bottom:2px solid #eef1f6;">
-                    <button type="button" class="sub-tab active" data-subtab="paths" onclick="switchInterfaceTab('paths')"><i class="fas fa-list"></i> 访问路径列表</button>
-                    <button type="button" class="sub-tab" data-subtab="templates" onclick="switchInterfaceTab('templates')"><i class="fas fa-file-code"></i> 提示词模板</button>
+                    <button type="button" class="sub-tab active" data-subtab="templates" onclick="switchInterfaceTab('templates')"><i class="fas fa-file-code"></i> 提示词模板</button>
                     <button type="button" class="sub-tab" data-subtab="placeholder-preview" onclick="switchInterfaceTab('placeholder-preview')"><i class="fas fa-key"></i> 系统变量预览</button>
                     <button type="button" class="sub-tab" data-subtab="manage" onclick="switchInterfaceTab('manage')"><i class="fas fa-file-archive"></i> 提示词配置</button>
                     <button type="button" class="sub-tab" data-subtab="placeholders" onclick="switchInterfaceTab('placeholders')"><i class="fas fa-file-csv"></i> 系统变量配置</button>
                 </div>
 
-                <!-- Tab 1：访问路径列表 -->
-                <div class="sub-panel active" id="sub-paths">
-                    <div class="table-scroll">
-                        <table class="result-table">
-                            <thead><tr><th class="col-seq">序号</th><th>功能</th><th>访问路径</th><th>更新时间</th></tr></thead>
-                            <tbody id="ifacesTbody"><tr><td colspan="4" style="text-align:center;color:#999;">加载中...</td></tr></tbody>
-                        </table>
-                    </div>
-                </div>
-
-                <!-- Tab 2：提示词模板 -->
-                <div class="sub-panel" id="sub-templates">
+                <!-- Tab 1：提示词模板 -->
+                <div class="sub-panel active" id="sub-templates">
                     <div id="previewWrap" style="display:none;">
                         <div id="previewFiles" class="prompt-file-list"></div>
                     </div>
@@ -71,7 +73,7 @@
                     </div>
                 </div>
 
-                <!-- Tab 3：系统变量预览（只读，展示已配置 key） -->
+                <!-- Tab 2：系统变量预览（只读，展示已配置 key） -->
                 <div class="sub-panel" id="sub-placeholder-preview">
                     <div style="margin-bottom:12px;">
                         <button type="button" class="cfg-btn" onclick="copyAllConfigKeys()"><i class="fas fa-copy"></i> 复制全部</button>
@@ -80,7 +82,7 @@
                     <div id="configKeysEmpty" style="color:#999;padding:24px;text-align:center;display:none;">暂无配置项</div>
                 </div>
 
-                <!-- Tab 4：提示词配置 -->
+                <!-- Tab 3：提示词配置 -->
                 <div class="sub-panel" id="sub-manage">
                     <p style="color:#888;font-size:0.82rem;margin:0 0 12px;">文件包目录结构即访问路径。例如 <code>doc/classify.md</code> → 访问路径 <code>doc/classify</code>。新建 <code>hr/recruit.md</code> 即自动生成 <code>hr/recruit</code> 入口。<code>claude-md.md</code> 和 <code>sections/</code> 不作为访问路径。支持格式：<code>.tar</code> / <code>.tar.gz</code> / <code>.tgz</code> / <code>.zip</code></p>
                     <div style="margin-bottom:12px;">
@@ -96,7 +98,7 @@
                     <div id="tarResult" style="margin-top:12px;"></div>
                 </div>
 
-                <!-- Tab 5：系统变量配置（单条添加 + CSV 批量导入） -->
+                <!-- Tab 4：系统变量配置（单条添加 + CSV 批量导入） -->
                 <div class="sub-panel" id="sub-placeholders">
                     <p style="color:#888;font-size:0.82rem;margin:0 0 16px;">可在页面上直接添加全局环境变量，key 会以 <code>DP_</code> 前缀注入到 Agent 子进程环境变量（如 <code>current_organization_name</code> → <code>DP_CURRENT_ORGANIZATION_NAME</code>），并在每个新任务的 CLAUDE.md 中列出变量名与说明，Agent 可按需读取。</p>
                     <div class="cfg-two-col">

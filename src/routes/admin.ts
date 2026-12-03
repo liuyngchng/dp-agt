@@ -71,6 +71,7 @@ export function createAdminRouter(cfg: Config): Router {
     const isAdmin = cu?.role === 1;
     const tabs = isAdmin
       ? [
+          { id: 'paths', icon: 'fa-list', label: '访问路径' },
           { id: 'interfaces', icon: 'fa-brain', label: '模板管理' },
           { id: 'memory', icon: 'fa-memory', label: '记忆管理' },
           { id: 'simulate', icon: 'fa-flask', label: '操作模拟' },
@@ -82,10 +83,11 @@ export function createAdminRouter(cfg: Config): Router {
           { id: 'users', icon: 'fa-users', label: '用户管理' },
         ]
       : [
+          { id: 'paths', icon: 'fa-list', label: '访问路径' },
           { id: 'tasks', icon: 'fa-list-alt', label: '任务监控' },
           { id: 'audit', icon: 'fa-search', label: '任务审查' },
         ];
-    const defaultTab = isAdmin ? 'interfaces' : 'tasks';
+    const defaultTab = 'paths';
     res.json({ code: 0, data: { role: isAdmin ? 1 : 0, default_tab: defaultTab, tabs } });
   });
 
@@ -101,7 +103,6 @@ export function createAdminRouter(cfg: Config): Router {
   // ============================================================
 
   // ---- 访问路径管理 ----
-  router.use('/admin/interfaces', adminOnlyMiddleware);
   router.use('/admin/mock', adminOnlyMiddleware);
   router.use('/admin/simulate', adminOnlyMiddleware);
   router.use('/admin/sys-config', adminOnlyMiddleware);
@@ -165,7 +166,7 @@ export function createAdminRouter(cfg: Config): Router {
   });
 
   // 创建
-  router.post('/admin/interfaces', (req: Request, res: Response) => {
+  router.post('/admin/interfaces', adminOnlyMiddleware, (req: Request, res: Response) => {
     const { name, path, prompt } = req.body as { name?: string; path?: string; prompt?: string };
     if (!name || !path || !prompt) {
       res.status(400).json({ code: 1001, message: '缺少 name / path / prompt' });
@@ -185,7 +186,7 @@ export function createAdminRouter(cfg: Config): Router {
   });
 
   // 更新
-  router.put('/admin/interfaces/:id', (req: Request, res: Response) => {
+  router.put('/admin/interfaces/:id', adminOnlyMiddleware, (req: Request, res: Response) => {
     const { name, path, prompt } = req.body as { name?: string; path?: string; prompt?: string };
     if (!name || !path || !prompt) {
       res.status(400).json({ code: 1001, message: '缺少 name / path / prompt' });
@@ -204,7 +205,7 @@ export function createAdminRouter(cfg: Config): Router {
   });
 
   // 删除
-  router.delete('/admin/interfaces/:id', (req: Request, res: Response) => {
+  router.delete('/admin/interfaces/:id', adminOnlyMiddleware, (req: Request, res: Response) => {
     const ok = interfacesStore.remove(req.params.id);
     if (!ok) {
       res.status(404).json({ code: 1001, message: '访问路径不存在' });

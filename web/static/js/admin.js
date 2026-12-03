@@ -71,7 +71,8 @@ async function initNav() {
                 document.querySelectorAll('.cfg-section').forEach(s => s.classList.remove('active'));
                 const section = document.getElementById('section-' + tab.dataset.tab);
                 if (section) section.classList.add('active');
-                if (tab.dataset.tab === 'interfaces') { switchInterfaceTab('paths'); loadConfigKeys(); loadPreview(); }
+                if (tab.dataset.tab === 'paths') { loadInterfaces(); }
+                else if (tab.dataset.tab === 'interfaces') { switchInterfaceTab('templates'); loadConfigKeys(); loadPreview(); }
                 else if (tab.dataset.tab === 'memory') { switchMemoryTab('list'); }
                 else if (tab.dataset.tab === 'simulate') loadSimulateTab();
                 else if (tab.dataset.tab === 'tasks') loadTasks();
@@ -87,8 +88,8 @@ async function initNav() {
         const defaultEl = sidebar.querySelector('[data-tab="' + defaultTab + '"]');
         if (defaultEl) defaultEl.click();
 
-        // 预加载访问路径→功能名映射（仅管理员；普通用户无 /admin/interfaces 权限）
-        if (_isAdmin) refreshIfaceNameMap();
+        // 预加载访问路径→功能名映射（所有登录用户均可访问 /admin/interfaces）
+        refreshIfaceNameMap();
     } catch (_) {}
 }
 
@@ -186,8 +187,7 @@ function switchInterfaceTab(name) {
     document.querySelectorAll('#section-interfaces .sub-panel').forEach(p => {
         p.classList.toggle('active', p.id === 'sub-' + name);
     });
-    if (name === 'paths') loadInterfaces();
-    else if (name === 'templates') loadPreview();
+    if (name === 'templates') loadPreview();
     else if (name === 'placeholder-preview') loadConfigKeys();
 }
 
