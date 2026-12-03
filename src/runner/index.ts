@@ -151,7 +151,8 @@ app.post('/cancel', (req: Request, res: Response) => {
 });
 
 // 同步记忆库：控制面把 data/memory/ 全量推送到 runner 本地，供 Agent 按 CLAUDE.md 索引 Read。
-// 全量替换语义：删除清单外的旧 .md，再逐个覆盖写入（单文件原子落盘）。
+// 全量替换语义：先清空 runner 本地记忆目录，再把控制面的文件逐个写入，
+// 确保 runner 侧与控制面完全一致（不残留已删除文件或非 .md 杂物）。
 app.post('/sync-memory', (req: Request, res: Response) => {
   const { target_dir, files } = req.body as { target_dir?: string; files?: Record<string, string> };
   if (!target_dir || typeof target_dir !== 'string' || !files || typeof files !== 'object') {
@@ -159,41 +160,40 @@ app.post('/sync-memory', (req: Request, res: Response) => {
     return;
   }
 
-  // 目标目录只允许落在 MEMORY_BASE 之内，避免被构造为任意路径写入。
+  // 目标目录必须严格落在 MEMORY_BASE 之内（子目录，而非 MEMORY_BASE 本身）。
+  // 因为下面会清空目录内容，必须禁止 target_dir 指向 MEMORY_BASE（如 /app/data），
+  // 否则会误删同级的 app.db 等数据。控制面下发的固定是 /app/data/memory。
   const resolvedTarget = resolve(target_dir);
   const resolvedBase = resolve(MEMORY_BASE);
-  if (!resolvedTarget.startsWith(resolvedBase + sep) && resolvedTarget !== resolvedBase) {
+  if (!resolvedTarget.startsWith(resolvedBase + sep)) {
     res.status(403).json({ error: 'target_dir 非法' });
     return;
   }
 
-  // 临时目录必须与目标目录同文件系统（bind mount 与容器 overlay 之间 rename 会 EXDEV），
-  // 但 /app/data 父目录是 Docker 按 root 自动创建的、容器内非 root 不可写，无法放那里。
-  // 记忆文件都是小体积 .md，采用原地全量替换：先把不在新清单里的旧文件删掉，
-  // 再逐个覆盖写入新内容（单个 writeFileSync 原子落盘），避免引入跨 FS rename。
+  // 记忆文件都是小体积 .md，采用原地全量替换：先清空目标目录内容，再逐个写入。
+  // 注意必须保留目录本身（bind mount 挂载点不能 rmdir，否则会 EBUSY/EACCES 且内容已删），
+  // 所以这里只递归删除目录内的每个子项，再 mkdir 兜底。
   try {
+    let entries: string[] = [];
+    try { entries = readdirSync(resolvedTarget); } catch { /* 目录尚不存在 */ }
+    for (const e of entries) {
+      try { rmSync(join(resolvedTarget, e), { recursive: true, force: true }); } catch { /* ignore */ }
+    }
     mkdirSync(resolvedTarget, { recursive: true });
 
-    // 删除本次清单之外的旧 .md（实现「删除」同步）
-    let existing: string[] = [];
-    try { existing = readdirSync(resolvedTarget); } catch { /* 目录刚建 */ }
-    for (const old of existing) {
-      if (old.endsWith('.md') && !(old in files)) {
-        try { rmSync(join(resolvedTarget, old), { force: true }); } catch { /* ignore */ }
-      }
-    }
-
     // 写入/覆盖每个文件
+    let written = 0;
     for (const [name, content] of Object.entries(files)) {
       // 只接受 .md，且拒绝路径穿越（name 只能是纯文件名）
       if (!name.endsWith('.md')) continue;
       const safe = name.replace(/\\/g, '/').split('/').pop() || '';
       if (!safe || safe === '.' || safe === '..' || safe !== name) continue;
       writeFileSync(join(resolvedTarget, safe), String(content), 'utf8');
+      written++;
     }
 
-    log.info({ target_dir: resolvedTarget, files: Object.keys(files).length }, 'runner_memory_synced');
-    res.json({ code: 0, message: '已同步', count: Object.keys(files).length });
+    log.info({ target_dir: resolvedTarget, files: written }, 'runner_memory_synced');
+    res.json({ code: 0, message: '已同步', count: written });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     log.error({ target_dir: resolvedTarget, error: msg }, 'runner_memory_sync_failed');
