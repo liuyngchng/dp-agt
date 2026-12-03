@@ -19,11 +19,18 @@ data/cfg.yml
 data/mock.json
 data/mock*.json
 data/secrets.key
-data/logs/
+data/logs/*
 data/tasks/
 data/.claude/
-data/memory/
+data/memory/*
+data/claude-config/*
 data/.runner-env
+
+# 保留空目录占位（.gitkeep），确保 clone / 部署包解压后运行时目录已存在，
+# 避免 Docker bind mount 以 root 自动创建目录，容器内非 root 用户写入报 EACCES。
+!data/logs/.gitkeep
+!data/memory/.gitkeep
+!data/claude-config/.gitkeep
 prompts.zip
 prompts/doc
 prompts/dept

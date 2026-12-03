@@ -136,6 +136,19 @@ ssh user@<server-host> "docker load < /tmp/dp-agt-0.1.0.tar.gz"
 ./build/deploy.sh up runner          # 默认监听 21001
 ```
 
+> `deploy.sh up` 会自动 `mkdir -p` + `chown` runner 的 bind mount 源目录
+> `data/{logs,claude-config,memory}`（见 `deploy.sh` 的 `ensure_bind_dirs`），
+> 无需手动创建。若绕过脚本直接 `docker-compose -f build/compose.runner.yml up -d`，
+> 请先手动执行：
+>
+> ```bash
+> mkdir -p data/logs data/claude-config data/memory
+> chown -R "${HOST_UID}:${HOST_GID}" data/logs data/claude-config data/memory
+> ```
+>
+> 否则目录不存在时 Docker 会用 root 自动创建，容器内以 `HOST_UID`（非 root）运行
+> 时写入日志 / 会话历史 / 记忆库会报 `EACCES`。
+
 多台服务器各跑一个 runner 时，都用默认 21001 即可（宿主机端口互不冲突）；只有**同一台机器**上跑多个 runner 时才需要区分端口：
 
 ```bash

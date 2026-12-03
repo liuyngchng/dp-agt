@@ -98,6 +98,16 @@ find "$PROJECT_ROOT" -maxdepth 1 -type f \
   -delete -print || true
 echo ""
 
+# ---- 预创建运行时目录（build 阶段，避免部署到服务器时踩权限坑） ----
+# 控制面 / runner 的 bind mount 源目录（data/{logs,memory,claude-config}）若不存在，
+# docker-compose / docker run 会用 root 自动创建，容器内以 HOST_UID（非 root）运行
+# 时写入报 EACCES。这里统一 mkdir，让目录在打包/克隆阶段就存在。
+echo "[prebuild] 确保运行时目录存在 (data/{logs,memory,claude-config})"
+mkdir -p "$PROJECT_ROOT/data/logs" \
+         "$PROJECT_ROOT/data/memory" \
+         "$PROJECT_ROOT/data/claude-config"
+echo ""
+
 # ---- Docker build args (ARG, not ENV — 不写入最终镜像) ----
 DOCKER_BUILD_ARGS=()
 if [[ -n "$HTTP_PROXY_VAL" || -n "$HTTPS_PROXY_VAL" ]]; then
