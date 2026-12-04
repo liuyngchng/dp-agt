@@ -1,0 +1,60 @@
+# ============================================================================
+# 网络连通性测试镜像（非 dp-agt 业务镜像）
+#
+# 基于本机 ubuntu:24.04，安装网络排查工具（+ ca-certificates 便于 curl/wget 访问
+# HTTPS），用于在 host / bridge / test_net 网络模式下探测与其它容器或宿主机服务的
+# 连通性。
+#   iproute2     -> ip / ss
+#   iputils-ping -> ping
+#   net-tools    -> ifconfig / route / netstat
+#   dnsutils     -> dig / nslookup
+#   traceroute   -> traceroute
+#   mtr          -> mtr
+#   tcpdump      -> tcpdump
+#   netcat-openbsd -> nc
+#   python3        -> 内置健康检查服务（server.py，监听 50000）
+#
+# 构建产物默认命名 net-test:latest，由 deploy*.sh 调用。
+# ============================================================================
+FROM ubuntu:24.04
+
+ARG HTTP_PROXY=""
+ARG HTTPS_PROXY=""
+ARG NO_PROXY=""
+ARG http_proxy="$HTTP_PROXY"
+ARG https_proxy="$HTTPS_PROXY"
+ARG no_proxy="$NO_PROXY"
+
+RUN if [ -n "$HTTP_PROXY" ]; then \
+        echo 'Acquire::http::Proxy "'$HTTP_PROXY'";' > /etc/apt/apt.conf.d/01proxy; \
+    fi; \
+    if [ -n "$HTTPS_PROXY" ]; then \
+        echo 'Acquire::https::Proxy "'$HTTPS_PROXY'";' >> /etc/apt/apt.conf.d/01proxy; \
+    fi
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        telnet \
+        curl \
+        wget \
+        ca-certificates \
+        iproute2 \
+        iputils-ping \
+        net-tools \
+        dnsutils \
+        traceroute \
+        mtr \
+        tcpdump \
+        netcat-openbsd \
+        python3 \
+    && rm -f /etc/apt/apt.conf.d/01proxy \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY server.py /opt/net-test/server.py
+
+EXPOSE 50000
+
+ENV LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    PORT=50000
+
+CMD ["python3", "/opt/net-test/server.py"]
