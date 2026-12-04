@@ -33,6 +33,7 @@ data/.runner-env
 !data/claude-config/.gitkeep
 prompts.zip
 prompts/doc
+prompts/doc1
 prompts/dept
 
 # doc_download_skill 配置（含 token，勿提交）
