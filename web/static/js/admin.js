@@ -122,11 +122,11 @@ async function refreshIfaceNameMap() {
         _setIfaceNameMap(Array.isArray(json.data) ? json.data : []);
     } catch (_) { /* 加载失败则 tooltip 仅显示路径 */ }
 }
-// 返回用于 title 的提示文本：有功能名时显示「功能名（路径）」，否则仅路径
+// 返回用于 title 的提示文本：有功能名时显示功能名，否则仅路径
 function ifacePathTip(path) {
     const p = path || '';
     const name = _ifaceNameMap[p];
-    return name ? (name + '（' + p + '）') : p;
+    return name || p;
 }
 
 // ==== Interfaces ====
