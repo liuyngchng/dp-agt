@@ -26,10 +26,10 @@ sys:
   # Worker 数量 = 控制面同时派发到所有 runner 的任务数上限。
   # 多 runner 部署时建议设为各 runner capacity 之和，否则控制面会因这里太小
   # 而派不满各 runner，导致部分 runner 空闲。例：2 个 runner 各 capacity=5 → 填 10。
-  max_concurrent_tasks: 5
+  max_concurrent_tasks: 16
 
   # 任务总数上限 (pending + processing)，超过后拒单返回 code=2002
-  max_pending_tasks: 10
+  max_pending_tasks: 16
 
   # 运行时数据保留天数（task_logs + sdk_traces + sessions 自动清理）
   retention_days: 180
@@ -102,10 +102,10 @@ runner:
   # 管理后台「运行监控」页会在该节点容量列标红告警。
   addresses:
     - name: runner-1
-      addr: https://dp-agt-runner1-runner-1:21001     # 示例：runner 服务器 A
+      addr: https://dp-agt-runner1:21001     # 示例：runner 服务器 A
       capacity: 8
     - name: runner-2
-      addr: https://dp-agt-runner2-runner-1:21002     # 示例：runner 服务器 B
+      addr: https://dp-agt-runner2:21002     # 示例：runner 服务器 B
       capacity: 8
 
 # ---- 数据目录（可选，默认程序运行目录下的 data/） ----

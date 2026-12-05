@@ -517,21 +517,32 @@ function downloadCsvTemplate() {
 }
 
 // 单条添加配置项（全局环境变量）— 打开弹窗
-function openCfgModal() {
-    document.getElementById('cfgKeyInput').value = '';
-    document.getElementById('cfgValueInput').value = '';
-    document.getElementById('cfgNoteInput').value = '';
+// 传入现有 key / value / note 则进入编辑模式（key 锁定，仅改 value/note）
+function openCfgModal(key, value, note) {
+    const keyInput = document.getElementById('cfgKeyInput');
+    const edit = key !== undefined;
+    document.getElementById('cfgModalTitle').textContent = edit ? '编辑全局环境变量' : '添加全局环境变量';
+    document.getElementById('cfgEditHint').style.display = edit ? 'block' : 'none';
+    keyInput.value = key || '';
+    keyInput.readOnly = edit;
+    document.getElementById('cfgValueInput').value = value || '';
+    document.getElementById('cfgNoteInput').value = note || '';
     document.getElementById('cfgModal').classList.add('show');
-    document.getElementById('cfgKeyInput').focus();
+    if (edit) document.getElementById('cfgValueInput').focus();
+    else keyInput.focus();
 }
 
 function closeCfgModal() {
+    const keyInput = document.getElementById('cfgKeyInput');
+    keyInput.readOnly = false;
     document.getElementById('cfgModal').classList.remove('show');
 }
 
 // 单条添加配置项 — 提交保存
 async function addConfigItem() {
-    const key = document.getElementById('cfgKeyInput').value.trim();
+    const keyInput = document.getElementById('cfgKeyInput');
+    const editing = keyInput.readOnly;
+    const key = keyInput.value.trim();
     const value = document.getElementById('cfgValueInput').value;
     const note = document.getElementById('cfgNoteInput').value.trim();
     if (!key) return toast('请输入 key', 'error');
@@ -550,7 +561,7 @@ async function addConfigItem() {
     }
     closeCfgModal();
     await loadConfigKeys();
-    toast('已添加');
+    toast(editing ? '已保存' : '已添加');
 }
 
 // 单条删除配置项
@@ -618,17 +629,18 @@ async function loadConfigKeys() {
         const uid = 'val-' + idx;
         const delBtn = '<button class="cfg-btn-sm del-btn" data-key="' + key + '" title="删除"><i class="fas fa-trash-alt"></i></button>';
         const copyBtn = '<button class="cfg-btn-sm copy-btn" data-key="' + key + '" data-idx="' + idx + '" title="复制值"><i class="fas fa-copy"></i></button>';
+        const editBtn = '<button class="cfg-btn-sm edit-btn" data-key="' + key + '" data-idx="' + idx + '" title="编辑"><i class="fas fa-edit"></i></button>';
         if (r.is_secret) {
             html += '<tr><td><code>' + key + '</code></td>'
                 + '<td class="val-cell"><span class="val-text" id="' + uid + '" title="' + escHtml(r.value) + '">' + escHtml(r.value) + '</span> '
                 + '<button class="cfg-btn-sm eye-btn" data-idx="' + idx + '" data-key="' + key + '"><i class="fas fa-eye"></i></button></td>'
                 + '<td>' + note + '</td>'
-                + '<td>' + copyBtn + ' ' + delBtn + '</td></tr>';
+                + '<td>' + editBtn + ' ' + copyBtn + ' ' + delBtn + '</td></tr>';
         } else {
             html += '<tr><td><code>' + key + '</code></td>'
                 + '<td class="val-cell"><span class="val-text" title="' + escHtml(r.value) + '">' + escHtml(r.value) + '</span></td>'
                 + '<td>' + note + '</td>'
-                + '<td>' + copyBtn + ' ' + delBtn + '</td></tr>';
+                + '<td>' + editBtn + ' ' + copyBtn + ' ' + delBtn + '</td></tr>';
         }
     });
     html += '</tbody></table>';
@@ -674,6 +686,17 @@ async function loadConfigKeys() {
     table.querySelectorAll('.del-btn').forEach(btn => {
         btn.addEventListener('click', function() {
             deleteConfigItem(this.dataset.key);
+        });
+    });
+
+    // 事件委托：编辑按钮
+    table.querySelectorAll('.edit-btn').forEach(btn => {
+        btn.addEventListener('click', function() {
+            const idx = parseInt(this.dataset.idx);
+            const key = this.dataset.key;
+            // 编辑时 value 取明文（敏感项用 revealMap 中的真实值）
+            const plain = (revealMap[key] !== undefined ? revealMap[key] : (rows[idx] && rows[idx].value)) || '';
+            openCfgModal(key, plain, rows[idx] ? rows[idx].note : '');
         });
     });
 }
