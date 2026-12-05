@@ -216,7 +216,7 @@ async function loadMemories() {
         tbody.innerHTML = items.map((m, idx) => `<tr>
             <td class="col-seq">${idx + 1}</td>
             <td><span style="font-family:monospace;font-size:0.85rem;">${escHtml(m.filename)}</span></td>
-            <td>${escHtml(m.title)}</td>
+            <td class="col-date">${fmtTs(m.updated_at)}</td>
             <td>${fmtSize(m.size)}</td>
             <td class="col-action">
                 <button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="previewMemory('${escJs(m.filename)}')" title="预览" style="margin-right:4px;"><i class="fas fa-eye"></i></button>
@@ -456,6 +456,22 @@ async function deleteMemoryFile(filename) {
         loadMemories();
     } catch (err) {
         toast('删除失败: ' + err.message, 'error');
+    }
+}
+
+async function clearAllMemories() {
+    if (!confirm('确定要清空全部记忆文件吗？\n\n此操作不可逆，清空后所有 Agent 任务将无法再读取任何业务知识。建议先确认是否需要保留。')) return;
+    try {
+        const res = await fetch(API + '/memory', { method: 'DELETE' });
+        const json = await res.json();
+        if (json.code !== 0) {
+            toast(json.message || '清空失败', 'error');
+            return;
+        }
+        toast(json.message || '已清空', 'success');
+        loadMemories();
+    } catch (err) {
+        toast('清空失败: ' + err.message, 'error');
     }
 }
 
@@ -927,15 +943,11 @@ function renderTasksPage(list) {
         </tr>
         <tr class="row-detail" id="${rid}" style="display:none;">
             <td colspan="${colCount}" style="padding:4px 12px 8px;font-size:0.82rem;color:#555;user-select:text;">
-                <div style="display:flex;flex-direction:column;gap:6px;">
-                    <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
-                        <span><span class="audit-info-label">Task ID:</span> ${taskId}</span>
-                        <span style="margin-left:auto;">${stopBtn}</span>
-                    </div>
-                    <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
-                        <span><span class="audit-info-label">创建时间:</span> ${fmtTs(t.created_at)}</span>
-                        <span><span class="audit-info-label">执行节点:</span> ${escHtml(t.runner_name || '本机')}</span>
-                    </div>
+                <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+                    <span><span class="audit-info-label">Task ID:</span> ${taskId}</span>
+                    <span><span class="audit-info-label">创建时间:</span> ${fmtTs(t.created_at)}</span>
+                    <span><span class="audit-info-label">执行节点:</span> ${escHtml(t.runner_name || '本机')}</span>
+                    <span style="margin-left:auto;">${stopBtn}</span>
                 </div>
             </td>
         </tr>`;
@@ -2093,8 +2105,6 @@ function renderSessionsPage(list) {
     const start = (_sessionsPage - 1) * SESSIONS_PAGE_SIZE;
     tbody.innerHTML = list.map((s, i) => {
         const sid = s.session_id || '';
-        const rowId = 'sess-row-' + i;
-        const expandId = 'sess-exp-' + i;
         const isActive = s.status === 'active';
         // 已关闭会话：续聊 / 删除按钮置灰禁用；时间线按钮仍可查看历史记录
         const chatBtn = isActive
@@ -2104,7 +2114,7 @@ function renderSessionsPage(list) {
             ? `<button class="cfg-btn-danger-sm" onclick="event.stopPropagation();deleteSession('${escHtml(sid)}')" title="删除会话"><i class="fas fa-trash-alt"></i></button>`
             : `<button class="cfg-btn-danger-sm" disabled title="会话已关闭" style="opacity:0.45;cursor:not-allowed;"><i class="fas fa-trash-alt"></i></button>`;
         const filesBtn = `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="event.stopPropagation();openSessionFiles('${escHtml(sid)}')" title="浏览工作目录文件" style="margin-right:4px;"><i class="fas fa-folder-open"></i></button>`;
-        return `<tr id="${rowId}" style="cursor:pointer;" onclick="toggleSessionExpand('${rowId}', '${expandId}')">
+        return `<tr>
             <td class="col-seq">${start + i + 1}</td>
             <td><span style="font-family:monospace;font-size:0.82rem;">${escHtml(sid)}</span></td>
             <td>${isActive ? '<span class="badge badge-processing">活跃</span>' : '<span class="badge badge-cancelled">关闭</span>'}</td>
@@ -2115,21 +2125,9 @@ function renderSessionsPage(list) {
                 ${chatBtn}
                 ${delBtn}
             </td>
-        </tr>
-        <tr id="${expandId}" style="display:none;">
-            <td colspan="6" style="background:#fafbfc;padding:12px 20px;border-top:1px dashed #e0e3e8;">
-                <i class="fas fa-chevron-down" style="color:#999;font-size:0.75rem;"></i>
-                <span class="audit-info-label">Session ID:</span> <code style="font-size:0.82rem;">${escHtml(sid)}</code>
-            </td>
         </tr>`;
     }).join('');
     document.getElementById('sessionsPager').innerHTML = pagerHtml(_sessionsPage, totalPages, 'loadSessions');
-}
-
-function toggleSessionExpand(rowId, expandId) {
-    const row = document.getElementById(expandId);
-    if (!row) return;
-    row.style.display = row.style.display === 'none' ? '' : 'none';
 }
 
 // 会话工作目录文件浏览

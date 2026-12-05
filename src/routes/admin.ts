@@ -27,7 +27,7 @@ import tarFs from 'tar-fs';
 import tarStream from 'tar-stream';
 import { loadPromptFromDisk, rescanPromptsDir, listAllPromptFiles, extractDisplayField } from '../services/prompt-engine.js';
 import { buildEnv, buildClaudeMd, sanitizeDirName } from '../services/sdk-runner.js';
-import { listMemories, getMemory, saveMemory, deleteMemory, ensureMemoryDir } from '../services/memory-store.js';
+import { listMemories, getMemory, saveMemory, deleteMemory, clearAllMemories, ensureMemoryDir } from '../services/memory-store.js';
 import { syncMemoryToRunners } from '../services/memory-sync.js';
 import { xmindToMarkdown } from '../services/xmind.js';
 import { validateExportRange, createExportJob } from '../services/task-export.js';
@@ -1634,6 +1634,19 @@ export function createAdminRouter(cfg: Config): Router {
     res.json({ code: 0, message: '已删除' });
   });
 
+  // 清空全部记忆文件
+  router.delete('/admin/memory', (req: Request, res: Response) => {
+    const deleted = clearAllMemories(cfg.sys.data_dir);
+    const cu = getCurrentUser(req);
+    log.info({ by: cu?.uname, from_ip: clientIp(req), deleted }, 'memory_cleared_all');
+
+    // 清空后自动全量推送到所有已配置的 runner（保持两侧一致）
+    syncMemoryToRunners(cfg.sys.data_dir, getRunnerHttpConfig())
+      .catch((err) => log.warn({ by: cu?.uname, from_ip: clientIp(req), error: String(err) }, 'memory_sync_after_clear_failed'));
+
+    res.json({ code: 0, message: `已清空 ${deleted} 个记忆文件`, deleted });
+  });
+
   // 手动强制同步：把控制面记忆库推送到所有已配置的 runner（逐个尝试）
   router.post('/admin/memory/sync', async (_req: Request, res: Response) => {
     const result = await syncMemoryToRunners(cfg.sys.data_dir, getRunnerHttpConfig());
@@ -1647,7 +1660,7 @@ export function createAdminRouter(cfg: Config): Router {
   // 可管理的表清单
   const DATA_TABLES = [
     { id: 'sessions', label: '会话表（sessions）', note: '会话与 session_key 的映射，删除后同一 session_key 再提交会新建会话' },
-    { id: 'task_logs', label: '任务日志表（task_logs）', note: '任务执行记录、时间线等审计数据（不含 sdk_trace）' },
+    { id: 'task_logs', label: '任务日志表（task_logs）', note: '任务执行审计数据' },
     { id: 'sdk_traces', label: 'SDK Trace 表（sdk_traces）', note: 'Agent SDK 全量消息流 JSON，体积大，独立存储' },
   ];
 

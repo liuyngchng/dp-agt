@@ -13,13 +13,16 @@ export interface MemoryItem {
   title: string;         // 从文件第一行 # 提取
   description: string;   // 标题后第一个非空段落，作为一句话说明
   size: number;          // 文件字节数
+  updated_at: string;    // 文件修改时间（ISO 字符串）
 }
 
 /** 解析单个 .md 文件的标题与说明 */
 function parseMemory(filePath: string, filename: string): MemoryItem {
   let title = filename.replace(/\.md$/i, '');
   let description = '';
-  const size = statSync(filePath).size;
+  const st = statSync(filePath);
+  const size = st.size;
+  const updated_at = st.mtime.toISOString();
   try {
     const content = readFileSync(filePath, 'utf8');
     const lines = content.split(/\r?\n/);
@@ -40,7 +43,7 @@ function parseMemory(filePath: string, filename: string): MemoryItem {
       if (line.startsWith('#')) afterTitle = true;
     }
   } catch { /* ignore */ }
-  return { filename, title, description, size };
+  return { filename, title, description, size, updated_at };
 }
 
 export function getMemoryDir(dataDir: string): string {
@@ -115,6 +118,16 @@ export function deleteMemory(dataDir: string, filename: string): boolean {
   if (!exists(full)) return false;
   rmSync(full, { force: true });
   return true;
+}
+
+/** 清空全部记忆文件，返回删除的文件数 */
+export function clearAllMemories(dataDir: string): number {
+  const items = listMemories(dataDir);
+  let deleted = 0;
+  for (const item of items) {
+    if (deleteMemory(dataDir, item.filename)) deleted++;
+  }
+  return deleted;
 }
 
 /** 文件名安全校验：仅保留 basename，拒绝路径穿越 */

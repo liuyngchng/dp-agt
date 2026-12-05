@@ -122,28 +122,28 @@
                             <div id="csvResult" style="margin-top:10px;"></div>
                         </div>
                     </div>
+                </div>
 
-                    <!-- 单条添加弹窗 -->
-                    <div id="cfgModal" class="modal-overlay">
-                        <div class="modal-sm">
-                            <h3><i class="fas fa-key"></i> <span id="cfgModalTitle">添加全局环境变量</span></h3>
-                            <div class="form-g">
-                                <label>Key <span style="color:#e53935;">*</span></label>
-                                <input type="text" id="cfgKeyInput" placeholder="如 current_organization_name" spellcheck="false">
-                                <div style="display:none;" id="cfgEditHint"><span style="color:#888;font-size:0.78rem;">编辑模式：Key 不可修改，仅可改值/说明</span></div>
-                            </div>
-                            <div class="form-g">
-                                <label>Value <span style="color:#e53935;">*</span></label>
-                                <input type="text" id="cfgValueInput" placeholder="变量值" spellcheck="false">
-                            </div>
-                            <div class="form-g">
-                                <label>说明</label>
-                                <input type="text" id="cfgNoteInput" placeholder="可选，说明该变量用途">
-                            </div>
-                            <div class="modal-actions">
-                                <button type="button" class="cfg-btn cfg-btn-reset" onclick="closeCfgModal()">取消</button>
-                                <button type="button" class="cfg-btn cfg-btn-save" onclick="addConfigItem()"><i class="fas fa-check"></i> 保存</button>
-                            </div>
+                <!-- 单条添加/编辑弹窗（放在子面板外，任意子 tab 均可弹出） -->
+                <div id="cfgModal" class="modal-overlay">
+                    <div class="modal-sm">
+                        <h3><i class="fas fa-key"></i> <span id="cfgModalTitle">添加全局环境变量</span></h3>
+                        <div class="form-g">
+                            <label>Key <span style="color:#e53935;">*</span></label>
+                            <input type="text" id="cfgKeyInput" placeholder="如 current_organization_name" spellcheck="false">
+                            <div style="display:none;" id="cfgEditHint"><span style="color:#888;font-size:0.78rem;">编辑模式：Key 不可修改，仅可改值/说明</span></div>
+                        </div>
+                        <div class="form-g">
+                            <label>Value <span style="color:#e53935;">*</span></label>
+                            <input type="text" id="cfgValueInput" placeholder="变量值" spellcheck="false">
+                        </div>
+                        <div class="form-g">
+                            <label>说明</label>
+                            <input type="text" id="cfgNoteInput" placeholder="可选，说明该变量用途">
+                        </div>
+                        <div class="modal-actions">
+                            <button type="button" class="cfg-btn cfg-btn-reset" onclick="closeCfgModal()">取消</button>
+                            <button type="button" class="cfg-btn cfg-btn-save" onclick="addConfigItem()"><i class="fas fa-check"></i> 保存</button>
                         </div>
                     </div>
                 </div>
@@ -164,11 +164,12 @@
                 <div class="sub-panel active" id="sub-memory-list">
                     <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
                         <button class="cfg-btn cfg-btn-save" onclick="syncMemoryToRunners()"><i class="fas fa-sync-alt"></i> 同步到 Runner</button>
+                        <button class="cfg-btn cfg-btn-warn" onclick="clearAllMemories()"><i class="fas fa-broom"></i> 清空全部</button>
                         <span id="memorySyncResult" style="font-size:0.85rem;color:#888;">上传/删除后自动同步；新 session 生效。</span>
                     </div>
                     <div class="table-scroll">
                         <table class="result-table">
-                            <thead><tr><th class="col-seq">序号</th><th>文件名</th><th>标题</th><th>大小</th><th class="col-action">操作</th></tr></thead>
+                            <thead><tr><th class="col-seq">序号</th><th>文件名</th><th class="col-date">更新时间</th><th>大小</th><th class="col-action">操作</th></tr></thead>
                             <tbody id="memoryTbody"><tr><td colspan="5" style="text-align:center;color:#999;">加载中...</td></tr></tbody>
                         </table>
                     </div>
