@@ -31,6 +31,8 @@ export interface TaskLog {
   path: string;
   interface_id: string | null;
   status: TaskStatus;
+  title: string | null;        // 入队时按 sys.display_field 提取的标题快照（检索用，建索引）
+  session_key: string | null;  // 入队时按 sys.session_key 提取的会话分组值快照（检索用，建索引）
   request_body: string;
   request_response: string | null;   // 我方对请求的同步响应
   prompt: string;

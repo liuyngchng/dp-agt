@@ -73,8 +73,15 @@ function currentSessionKeyPath(): string {
   return cfg.sys.session_key ?? '';
 }
 
-/** 按管理员配置的 session_key 字段从请求体提取分组键值；缺失/空 → null（不复用） */
-function extractSessionKey(body: Record<string, unknown>, keyPath: string): string | null {
+/** 当前生效的任务展示字段（标题）：优先管理员在系统设置里保存的，其次 cfg/env */
+function currentDisplayFieldPath(): string {
+  const stored = configStore.get('sys.display_field');
+  if (stored !== undefined) return stored;
+  return cfg.sys.display_field ?? '';
+}
+
+/** 按点号路径从请求体提取字符串值（缺失/空 → null），用于落库 title / session_key 快照 */
+function extractFieldValue(body: Record<string, unknown>, keyPath: string): string | null {
   if (!keyPath) return null;
   const v = deepGet(body, keyPath);
   if (v === undefined || v === null) return null;
@@ -580,7 +587,7 @@ function recoverOrphanedTasks(): void {
         path: task.path,
         iface,
         body,
-        sessionKey: extractSessionKey(body, currentSessionKeyPath()),
+        sessionKey: extractFieldValue(body, currentSessionKeyPath()),
         abortController: new AbortController(),
         lastActivity: 0,
       });
@@ -604,6 +611,8 @@ function recoverOrphanedTasks(): void {
 export function enqueue(iface: AgentInterface, body: ProcessRequest): { task_id: string } {
   const taskId = uuid();
   const now = nowLocal();
+  const sessionKey = extractFieldValue(body, currentSessionKeyPath());
+  const title = extractFieldValue(body, currentDisplayFieldPath());
 
   const logEntry: TaskLog = {
     task_id: taskId,
@@ -611,6 +620,8 @@ export function enqueue(iface: AgentInterface, body: ProcessRequest): { task_id:
     path: iface.path,
     interface_id: iface.id,
     status: 'pending',
+    title,
+    session_key: sessionKey,
     request_body: JSON.stringify(body),
     request_response: null,
     prompt: '',
@@ -631,7 +642,7 @@ export function enqueue(iface: AgentInterface, body: ProcessRequest): { task_id:
     path: iface.path,
     iface,
     body,
-    sessionKey: extractSessionKey(body, currentSessionKeyPath()),
+    sessionKey,
     abortController: new AbortController(),
     lastActivity: 0,
   });

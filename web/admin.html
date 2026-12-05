@@ -304,6 +304,14 @@
                             <label>Task ID</label>
                             <input type="text" id="auditTaskId" placeholder="输入 Task ID" style="width:100%;">
                         </div>
+                        <div class="form-g" id="auditTitleG" style="margin-bottom:0;flex:1;min-width:220px;display:none;">
+                            <label>标题</label>
+                            <input type="text" id="auditTitle" placeholder="输入标题（精确匹配）" style="width:100%;">
+                        </div>
+                        <div class="form-g" id="auditSessionKeyG" style="margin-bottom:0;flex:1;min-width:220px;display:none;">
+                            <label>会话分组</label>
+                            <input type="text" id="auditSessionKey" placeholder="输入会话分组值（精确匹配）" style="width:100%;">
+                        </div>
                         <button class="cfg-btn cfg-btn-save" onclick="loadAudit(1)" style="flex-shrink:0;">
                             <i class="fas fa-search"></i> 查询
                         </button>

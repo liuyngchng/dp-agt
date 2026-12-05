@@ -49,6 +49,8 @@ export function initStore(dataDir: string): Database.Database {
       path          TEXT,
       interface_id  TEXT,
       status        TEXT,
+      title         TEXT,
+      session_key   TEXT,
       request_body  TEXT,
       request_response TEXT,
       prompt        TEXT,
@@ -172,11 +174,16 @@ export function initStore(dataDir: string): Database.Database {
   try { db.exec(`ALTER TABLE sessions ADD COLUMN runner_id TEXT`); } catch { /* */ }
   try { db.exec(`ALTER TABLE task_logs ADD COLUMN runner_id TEXT`); } catch { /* */ }
   try { db.exec(`ALTER TABLE sessions ADD COLUMN resume_count INTEGER NOT NULL DEFAULT 0`); } catch { /* */ }
+  try { db.exec(`ALTER TABLE task_logs ADD COLUMN title TEXT`); } catch { /* */ }
+  try { db.exec(`ALTER TABLE task_logs ADD COLUMN session_key TEXT`); } catch { /* */ }
 
   // ── 性能索引 ──
   try { db.exec(`CREATE INDEX IF NOT EXISTS idx_task_logs_created_ts ON task_logs(created_ts DESC)`); } catch { /* */ }
   try { db.exec(`CREATE INDEX IF NOT EXISTS idx_task_logs_created_ts_task_id ON task_logs(created_ts, task_id)`); } catch { /* */ }
   try { db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_updated_ts ON sessions(updated_ts DESC)`); } catch { /* */ }
+  // 按标题 / 会话分组精确检索
+  try { db.exec(`CREATE INDEX IF NOT EXISTS idx_task_logs_title ON task_logs(title)`); } catch { /* */ }
+  try { db.exec(`CREATE INDEX IF NOT EXISTS idx_task_logs_session_key ON task_logs(session_key)`); } catch { /* */ }
   // 同一 session_key 至多一条 active 会话（NULL 不参与互斥，表示不复用、每次新建）
   try { db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_active_key ON sessions(session_key) WHERE status = 'active' AND session_key IS NOT NULL`); } catch { /* */ }
 
@@ -410,7 +417,7 @@ export const interfacesStore = {
 // ═══════════════════════════════════════════════════════════════════
 
 // 列表查询专用列：不包含 sdk_output / prompt / request_body 等大字段（sdk_trace 已独立存储）
-const TASK_LOG_LIGHT_COLS = `task_id, session_id, path, interface_id, status, request_body, request_response, error_message, runner_id, created_at, started_at, finished_at, created_ts, finished_ts, started_ts`;
+const TASK_LOG_LIGHT_COLS = `task_id, session_id, path, interface_id, status, title, session_key, request_body, request_response, error_message, runner_id, created_at, started_at, finished_at, created_ts, finished_ts, started_ts`;
 // 单条详情用列：全量（timeline 需通过 sdkTracesStore 单独取 sdk_trace）
 const TASK_LOG_FULL_COLS = `*`;
 
@@ -418,8 +425,8 @@ export const taskLogsStore = {
   create(log: TaskLog): void {
     db.prepare(
       `INSERT INTO task_logs
-       (task_id, session_id, path, interface_id, status, request_body, request_response, prompt, sdk_output, error_message, created_at, started_at, finished_at, created_ts, finished_ts)
-       VALUES (@task_id, @session_id, @path, @interface_id, @status, @request_body, @request_response, @prompt, @sdk_output, @error_message, @created_at, @started_at, @finished_at, @created_ts, @finished_ts)`
+       (task_id, session_id, path, interface_id, status, title, session_key, request_body, request_response, prompt, sdk_output, error_message, created_at, started_at, finished_at, created_ts, finished_ts)
+       VALUES (@task_id, @session_id, @path, @interface_id, @status, @title, @session_key, @request_body, @request_response, @prompt, @sdk_output, @error_message, @created_at, @started_at, @finished_at, @created_ts, @finished_ts)`
     ).run(log);
   },
   updateStatus(taskId: string, status: TaskStatus): void {
@@ -492,6 +499,22 @@ export const taskLogsStore = {
   },
   listAll(): TaskLog[] {
     return db.prepare(`SELECT ${TASK_LOG_FULL_COLS} FROM task_logs ORDER BY created_ts ASC`).all() as TaskLog[];
+  },
+  // ── 按标题精确查询（title 为入队时提取的 display_field 快照，建索引） ──
+  listByTitlePaged(title: string, offset: number, limit: number): { items: TaskLog[]; total: number } {
+    const total = (db.prepare('SELECT COUNT(*) AS c FROM task_logs WHERE title = ?').get(title) as { c: number }).c;
+    const items = db.prepare(
+      `SELECT ${TASK_LOG_LIGHT_COLS} FROM task_logs WHERE title = ? ORDER BY created_ts DESC LIMIT ? OFFSET ?`
+    ).all(title, limit, offset) as TaskLog[];
+    return { items, total };
+  },
+  // ── 按会话分组精确查询（session_key 为入队时提取的快照，建索引） ──
+  listBySessionKeyPaged(sessionKey: string, offset: number, limit: number): { items: TaskLog[]; total: number } {
+    const total = (db.prepare('SELECT COUNT(*) AS c FROM task_logs WHERE session_key = ?').get(sessionKey) as { c: number }).c;
+    const items = db.prepare(
+      `SELECT ${TASK_LOG_LIGHT_COLS} FROM task_logs WHERE session_key = ? ORDER BY created_ts DESC LIMIT ? OFFSET ?`
+    ).all(sessionKey, limit, offset) as TaskLog[];
+    return { items, total };
   },
   // ── 导出用：按 created_ts 半开区间 [startTs, endTs) 计数 / keyset 分页 ──
   countByCreatedRange(startTs: number, endTs: number): number {

@@ -276,7 +276,7 @@ export function createAdminRouter(cfg: Config): Router {
         task_id: t.task_id,
         session_id: t.session_id,
         session_status: t.session_id ? (sessionsStore.get(t.session_id)?.status ?? 'closed') : null,
-        title: extractDisplayValue(cfg, t.request_body),
+        title: t.title ?? extractDisplayValue(cfg, t.request_body),
         path: t.path,
         status: t.status,
         error_message: t.error_message,
@@ -296,7 +296,7 @@ export function createAdminRouter(cfg: Config): Router {
     }
     res.json({ code: 0, data: {
       ...task,
-      title: extractDisplayValue(cfg, task.request_body),
+      title: task.title ?? extractDisplayValue(cfg, task.request_body),
       request_body: safeParse(task.request_body),
       request_response: safeParse(task.request_response),
     }});
@@ -868,8 +868,13 @@ export function createAdminRouter(cfg: Config): Router {
   // 任务审查列表：默认最近 N 条；支持按 task_id 精确查询（limit 1）
   router.get('/admin/audit', (req: Request, res: Response) => {
     const taskId = typeof req.query.task_id === 'string' ? req.query.task_id.trim() : '';
+    const titleQ = typeof req.query.title === 'string' ? req.query.title.trim() : '';
+    const sessionKeyQ = typeof req.query.session_key === 'string' ? req.query.session_key.trim() : '';
     const page = Math.max(1, parseInt(String(req.query.page), 10) || 1);
     const pageSize = Math.min(parseInt(String(req.query.page_size), 10) || 10, 100);
+
+    const displayField = configStore.get('sys.display_field') ?? cfg.sys.display_field ?? '';
+    const sessionKeyField = configStore.get('sys.session_key') ?? cfg.sys.session_key ?? '';
 
     let items: TaskLog[] = [];
     let total = 0;
@@ -880,6 +885,24 @@ export function createAdminRouter(cfg: Config): Router {
         items = [task];
         total = 1;
       }
+    } else if (titleQ) {
+      // 按标题精确查询（title 列为入队时提取的 display_field 快照）
+      if (!displayField) {
+        res.status(400).json({ code: 1002, message: '未配置任务展示字段，无法按标题查询' });
+        return;
+      }
+      const paged = taskLogsStore.listByTitlePaged(titleQ, (page - 1) * pageSize, pageSize);
+      items = paged.items;
+      total = paged.total;
+    } else if (sessionKeyQ) {
+      // 按会话分组精确查询（session_key 列为入队时提取的快照）
+      if (!sessionKeyField) {
+        res.status(400).json({ code: 1002, message: '未配置会话分组字段，无法按会话分组查询' });
+        return;
+      }
+      const paged = taskLogsStore.listBySessionKeyPaged(sessionKeyQ, (page - 1) * pageSize, pageSize);
+      items = paged.items;
+      total = paged.total;
     } else {
       // 最近 N 条（轻量列）
       const paged = taskLogsStore.listPaged((page - 1) * pageSize, pageSize);
@@ -887,7 +910,6 @@ export function createAdminRouter(cfg: Config): Router {
       total = paged.total;
     }
 
-    const displayField = configStore.get('sys.display_field') ?? cfg.sys.display_field ?? '';
     res.json({
       code: 0,
       data: {
@@ -895,10 +917,12 @@ export function createAdminRouter(cfg: Config): Router {
         page,
         page_size: pageSize,
         display_field: displayField,
+        session_key_field: sessionKeyField,
         items: items.map((t) => ({
           task_id: t.task_id,
           session_id: t.session_id,
-          title: extractDisplayValue(cfg, t.request_body),
+          title: t.title ?? extractDisplayValue(cfg, t.request_body),
+          session_key: t.session_key,
           path: t.path,
           status: t.status,
           created_at: t.created_at,
@@ -919,7 +943,8 @@ export function createAdminRouter(cfg: Config): Router {
       data: {
         task_id: task.task_id,
         session_id: task.session_id,
-        title: extractDisplayValue(cfg, task.request_body),
+        title: task.title ?? extractDisplayValue(cfg, task.request_body),
+        session_key: task.session_key,
         path: task.path,
         status: task.status,
         error_message: task.error_message,
@@ -1660,7 +1685,7 @@ export function createAdminRouter(cfg: Config): Router {
         items: items.map((task) => ({
           task_id: task.task_id,
           session_id: task.session_id,
-          title: extractDisplayValue(cfg, task.request_body),
+          title: task.title ?? extractDisplayValue(cfg, task.request_body),
           path: task.path,
           status: task.status,
           created_at: task.created_at,
@@ -1695,7 +1720,7 @@ export function createAdminRouter(cfg: Config): Router {
         items: tasks.map((task) => ({
           task_id: task.task_id,
           session_id: task.session_id,
-          title: extractDisplayValue(cfg, task.request_body),
+          title: task.title ?? extractDisplayValue(cfg, task.request_body),
           path: task.path,
           status: task.status,
           created_at: task.created_at,

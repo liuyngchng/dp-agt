@@ -1938,15 +1938,20 @@ let _auditPage = 1;
 let _auditTotal = 0;
 let _auditMode = 0;  // 0=最近, 1=搜索
 let _auditDisplayField = '';
+let _auditSessionKeyField = '';
 
 async function loadAudit(mode, page = 1) {
     _auditMode = mode;
     let url = API + '/audit?page=' + page + '&page_size=' + AUDIT_PAGE_SIZE;
     if (mode === 1) {
         const taskId = document.getElementById('auditTaskId').value.trim();
-        if (!taskId) { toast('请输入 Task ID', 'error'); return; }
+        const titleQ = (document.getElementById('auditTitle')?.value || '').trim();
+        const sessionKeyQ = (document.getElementById('auditSessionKey')?.value || '').trim();
         const params = new URLSearchParams();
         if (taskId) params.set('task_id', taskId);
+        else if (titleQ) params.set('title', titleQ);
+        else if (sessionKeyQ) params.set('session_key', sessionKeyQ);
+        else { toast('请输入 Task ID、标题或会话分组', 'error'); return; }
         params.set('page', page);
         params.set('page_size', AUDIT_PAGE_SIZE);
         url = API + '/audit?' + params.toString();
@@ -1956,12 +1961,23 @@ async function loadAudit(mode, page = 1) {
         _auditPage = page;
         const res = await fetch(url);
         const json = await res.json();
+        if (json.code !== 0) { toast(json.message || '查询失败', 'error'); return; }
         const data = json.data || {};
         const list = Array.isArray(data.items) ? data.items : [];
         _auditTotal = data.total || 0;
         _auditDisplayField = data.display_field || '';
+        _auditSessionKeyField = data.session_key_field || '';
+        updateAuditSearchInputs();
         renderAuditPage(list);
     } catch (err) { toast('查询失败: ' + err.message, 'error'); }
+}
+
+// 仅当配置了「任务展示字段（标题）/ 会话分组字段」时展示对应查询输入框
+function updateAuditSearchInputs() {
+    const titleG = document.getElementById('auditTitleG');
+    if (titleG) titleG.style.display = _auditDisplayField ? '' : 'none';
+    const skG = document.getElementById('auditSessionKeyG');
+    if (skG) skG.style.display = _auditSessionKeyField ? '' : 'none';
 }
 
 function renderAuditHeader() {
