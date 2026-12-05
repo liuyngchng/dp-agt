@@ -203,7 +203,6 @@ export function apiTokenMiddleware() {
         code: 1003,
         message: 'Unauthorized: 无效或缺失的 X-Api-Key / Authorization Bearer Token',
         task_id: '',
-        linkid: '',
       };
       // 记录校验失败日志：含来源 IP、路径、原因，但不记录 token 明文/哈希
       log.warn({

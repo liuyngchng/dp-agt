@@ -3,7 +3,7 @@
  *
  * - 启动时按 cfg.runner.addresses 同步 runners 表
  * - 心跳轮询 /status，更新 up/down 与 running_count
- * - selectRunner(linkid)：优先 session 亲和，否则选负载最低的 up runner
+ * - selectRunner(preferredRunnerId)：优先 session 亲和，否则选负载最低的 up runner
  * - 内存 assigned 计数（派发 +1 / 收尾 -1）
  */
 import { getLogger } from '../logger.js';
@@ -96,10 +96,9 @@ let rrCursor = 0;
 
 /**
  * 选择 runner。
- * @param linkid 用于 session 亲和：同 linkid 已有 session 时优先路由回原 runner。
  * @param preferredRunnerId 期望的 runner（session 亲和，可能已 down/满，返回 null 表示需重选）
  */
-export function selectRunner(linkid: string, preferredRunnerId?: string): Runner | null {
+export function selectRunner(preferredRunnerId?: string): Runner | null {
   const up = runnersStore.listUp();
 
   // 1) 亲和：优先回原 runner（只要它还 up 且有槽）

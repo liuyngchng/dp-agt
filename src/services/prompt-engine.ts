@@ -112,7 +112,7 @@ export function pathToName(path: string): string {
 }
 
 // 从对象中按点号路径取值
-function deepGet(obj: Record<string, unknown>, path: string): unknown {
+export function deepGet(obj: Record<string, unknown>, path: string): unknown {
   const parts = path.split('.');
   let cur: unknown = obj;
   for (const p of parts) {
@@ -120,6 +120,18 @@ function deepGet(obj: Record<string, unknown>, path: string): unknown {
     cur = (cur as Record<string, unknown>)[p];
   }
   return cur;
+}
+
+/** 从请求体快照（JSON 字符串）中按配置字段路径提取展示值；缺失/空 → null */
+export function extractDisplayField(requestBody: string | null, fieldPath: string): string | null {
+  if (!requestBody || !fieldPath) return null;
+  let obj: unknown;
+  try { obj = JSON.parse(requestBody); } catch { return null; }
+  if (obj === null || typeof obj !== 'object') return null;
+  const v = deepGet(obj as Record<string, unknown>, fieldPath);
+  if (v === undefined || v === null) return null;
+  const s = String(v).trim();
+  return s === '' ? null : s;
 }
 
 /**

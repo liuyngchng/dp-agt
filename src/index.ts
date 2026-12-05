@@ -228,8 +228,8 @@ async function cleanupExpiredTasks() {
     const tasksDir = join(cfg.sys.runtime_dir, 'tasks');
     if (existsSync(tasksDir)) {
       const { getDb } = await import('./store.js');
-      const activeSessions = getDb().prepare('SELECT linkid FROM sessions').all() as Array<{ linkid: string }>;
-      const activeSet = new Set(activeSessions.map(r => r.linkid.replace(/[/\\:*?"<>|]/g, '_')));
+      const activeSessions = getDb().prepare('SELECT session_id FROM sessions').all() as Array<{ session_id: string }>;
+      const activeSet = new Set(activeSessions.map(r => r.session_id.replace(/[/\\:*?"<>|]/g, '_')));
       for (const dir of readdirSync(tasksDir)) {
         if (!activeSet.has(dir)) {
           rmSync(join(tasksDir, dir), { recursive: true, force: true });

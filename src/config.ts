@@ -21,6 +21,8 @@ interface CfgFile {
     watchdog_grace_ms?: number;
     log_rolled_count?: number;
     log_gz_count?: number;
+    session_key?: string;
+    display_field?: string;
     session_max_resume?: number;
     session_max_age_days?: number;
   };
@@ -68,6 +70,8 @@ export interface Config {
     watchdog_grace_ms: number;
     log_rolled_count: number;
     log_gz_count: number;
+    session_key: string;
+    display_field: string;
     session_max_resume: number;
     session_max_age_days: number;
   };
@@ -172,9 +176,13 @@ export function loadConfig(): Config {
       log_rolled_count: envInt('LOG_ROLLED_COUNT', y.log_rolled_count ?? 30),
       // 压缩日志保留数量（.log.gz）
       log_gz_count: envInt('LOG_GZ_COUNT', y.log_gz_count ?? 60),
-      // 同一 linkid 的 session 最多复用（resume）次数，超过后新建会话
+      // 会话分组依据字段（JSON 根路径，支持点号嵌套，如 docId / user.id）；空 = 不复用，每次新建会话
+      session_key: env('SESSION_KEY', y.session_key ?? ''),
+      // 列表/详情展示字段（JSON 根路径，支持点号嵌套，如 form_data.标题）；空 = 不显示标题列
+      display_field: env('DISPLAY_FIELD', y.display_field ?? ''),
+      // 同一 session 分组最多复用（resume）次数，超过后新建会话
       session_max_resume: envInt('SESSION_MAX_RESUME', y.session_max_resume ?? 10),
-      // 同一 linkid 的 session 最长复用天数（自创建起），超过后新建会话
+      // 同一 session 分组最长复用天数（自创建起），超过后新建会话
       session_max_age_days: envInt('SESSION_MAX_AGE_DAYS', y.session_max_age_days ?? 7),
     },
     llm: {

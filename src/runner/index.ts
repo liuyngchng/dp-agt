@@ -19,7 +19,7 @@ import type { Request, Response } from 'express';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { getLogger } from '../logger.js';
 import { initLogger } from '../logger.js';
-import { runnerExecute, runnerCancelTask, runnerRunningCount, runnerCancelByLinkid } from '../services/runner-executor.js';
+import { runnerExecute, runnerCancelTask, runnerRunningCount, runnerCancelBySessionId } from '../services/runner-executor.js';
 import { mkdir } from 'node:fs/promises';
 import { existsSync as exists, readdirSync, statSync, lstatSync, createReadStream, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
@@ -79,15 +79,15 @@ function authRunner(req: Request, res: Response, next: () => void): void {
 }
 
 // ── 会话读取 / 文件浏览（与 admin.ts 逻辑一致，仅换 runtime_dir） ──
-function sessionWorkDir(linkid: string): string {
-  return join(RUNTIME_DIR, 'tasks', sanitizeDirName(linkid));
+function sessionWorkDir(sessionId: string): string {
+  return join(RUNTIME_DIR, 'tasks', sanitizeDirName(sessionId));
 }
 
-// 控制面已从 sessions 表拿到 linkid，这里再按 linkid 定位 workdir；
-// 但 runner 侧无 sessions 表，接口按 linkid 组织（runner 内部按 linkid 唯一）。
+// 控制面已从 sessions 表拿到 session_id，这里再按 session_id 定位 workdir；
+// runner 侧无 sessions 表，接口按 session_id 组织（session_id 即 workdir 名）。
 function sessionDirFromReq(req: Request): string {
-  const linkid = req.params.linkid as string;
-  return sessionWorkDir(linkid);
+  const sessionId = req.params.session_id as string;
+  return sessionWorkDir(sessionId);
 }
 
 const app = express();
@@ -114,18 +114,18 @@ app.get('/status', (_req: Request, res: Response) => {
 // 主派发接口（长连接）
 app.post('/run', (req: Request, res: Response) => {
   const runReq = req.body as RunRequest;
-  if (!runReq || !runReq.task_id || !runReq.linkid) {
-    res.status(400).json({ error: '缺少 task_id 或 linkid' });
+  if (!runReq || !runReq.task_id || !runReq.session_id) {
+    res.status(400).json({ error: '缺少 task_id 或 session_id' });
     return;
   }
 
   if (runnerRunningCount() >= CAPACITY) {
-    log.warn({ taskId: runReq.task_id, linkid: runReq.linkid, capacity: CAPACITY }, 'runner_capacity_full');
+    log.warn({ taskId: runReq.task_id, sessionId: runReq.session_id, capacity: CAPACITY }, 'runner_capacity_full');
     res.status(503).json({ error: 'runner 容量已满' });
     return;
   }
 
-  log.info({ taskId: runReq.task_id, linkid: runReq.linkid, resume: runReq.resume_session_id || '(new)' }, 'runner_run_start');
+  log.info({ taskId: runReq.task_id, sessionId: runReq.session_id, resume: runReq.resume_session_id || '(new)' }, 'runner_run_start');
 
   // 长连接：立即写头，之后逐帧 NDJSON
   res.writeHead(200, {
@@ -201,10 +201,10 @@ app.post('/sync-memory', (req: Request, res: Response) => {
   }
 });
 
-// 会话消息（一次性拉取）—— runner 无 sessions 表，用 linkid 定位 workdir、query 传 session_id
-app.get('/session/:linkid/messages', async (req: Request, res: Response) => {
+// 会话消息（一次性拉取）—— runner 无 sessions 表，用 session_id 定位 workdir、query 传 session_id
+app.get('/session/:session_id/messages', async (req: Request, res: Response) => {
   const workDir = sessionDirFromReq(req);
-  const sessionId = (req.query.session_id as string) || req.params.linkid;
+  const sessionId = (req.query.session_id as string) || req.params.session_id;
   try {
     const messages = await getSessionMessages(sessionId, { dir: workDir, includeSystemMessages: false });
     res.json({ code: 0, data: { session_id: sessionId, messages } });
@@ -215,7 +215,7 @@ app.get('/session/:linkid/messages', async (req: Request, res: Response) => {
 });
 
 // 会话文件列表
-app.get('/session/:linkid/files', (req: Request, res: Response) => {
+app.get('/session/:session_id/files', (req: Request, res: Response) => {
   const workDir = sessionDirFromReq(req);
   if (!exists(workDir)) {
     res.json({ code: 0, data: { workDir, files: [] } });
@@ -245,7 +245,7 @@ app.get('/session/:linkid/files', (req: Request, res: Response) => {
 });
 
 // 文件内容预览
-app.get('/session/:linkid/file-content', (req: Request, res: Response) => {
+app.get('/session/:session_id/file-content', (req: Request, res: Response) => {
   const workDir = sessionDirFromReq(req);
   const relPath = req.query.path as string | undefined;
   if (!relPath) {
@@ -275,7 +275,7 @@ app.get('/session/:linkid/file-content', (req: Request, res: Response) => {
 });
 
 // 文件下载
-app.get('/session/:linkid/file-download', (req: Request, res: Response) => {
+app.get('/session/:session_id/file-download', (req: Request, res: Response) => {
   const workDir = sessionDirFromReq(req);
   const relPath = req.query.path as string | undefined;
   if (!relPath) {
@@ -302,15 +302,15 @@ app.get('/session/:linkid/file-download', (req: Request, res: Response) => {
   readStream.pipe(res);
 });
 
-// 删除会话（取消该 linkid 任务 + 删 workdir）
-app.delete('/session/:linkid', (req: Request, res: Response) => {
-  const linkid = req.params.linkid as string;
-  const aborted = runnerCancelByLinkid(linkid);
-  const workDir = sessionWorkDir(linkid);
+// 删除会话（取消该 session 任务 + 删 workdir）
+app.delete('/session/:session_id', (req: Request, res: Response) => {
+  const sessionId = req.params.session_id as string;
+  const aborted = runnerCancelBySessionId(sessionId);
+  const workDir = sessionWorkDir(sessionId);
   if (exists(workDir)) {
     try { rmSync(workDir, { recursive: true, force: true }); } catch { /* 删除失败不阻塞 */ }
   }
-  log.info({ linkid, abortedTasks: aborted }, 'runner_session_deleted');
+  log.info({ sessionId, abortedTasks: aborted }, 'runner_session_deleted');
   res.json({ code: 0, message: '已删除', aborted });
 });
 

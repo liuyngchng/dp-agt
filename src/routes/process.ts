@@ -14,40 +14,30 @@ export function submitTask(interfacePath: string, body: Record<string, unknown>,
   body: Record<string, unknown>;
 } {
   if (!interfacePath) {
-    return { status: 404, body: buildResponse(1001, '缺少访问路径', '', '') };
+    return { status: 404, body: buildResponse(1001, '缺少访问路径', '') };
   }
 
   const iface = interfacesStore.getByPath(interfacePath);
   if (!iface) {
-    return { status: 404, body: buildResponse(1001, '访问路径不存在: ' + interfacePath, '', '') };
+    return { status: 404, body: buildResponse(1001, '访问路径不存在: ' + interfacePath, '') };
   }
 
   if (!body || typeof body !== 'object') {
-    return { status: 400, body: buildResponse(1001, '请求体不能为空', '', '') };
+    return { status: 400, body: buildResponse(1001, '请求体不能为空', '') };
   }
 
-  const linkid = (body.linkid as string) || '';
-  if (!linkid) {
-    return { status: 400, body: buildResponse(1001, '缺少 linkid', '', '') };
-  }
-
-  // 同一 linkid 有未完成的任务时拒绝，防止重复投递
-  if (taskLogsStore.hasActiveByLinkid(linkid)) {
-    return { status: 409, body: buildResponse(2003, '该公文尚有任务正在处理中，请等待完成后再次提交', '', linkid) };
-  }
-
-  // 检查队列上限
+  // 检查队列上限（系统级并发限制，不感知任何业务字段）
   const maxPending = cfg.sys.max_pending_tasks;
   const activeCount = getRunningCount() + getPendingCount();
   if (activeCount >= maxPending) {
     const msg = '任务队列已满，当前处理中任务数 ' + activeCount + '/' + maxPending +
       '（最大并发 ' + cfg.sys.max_concurrent_tasks + '，最大排队 ' + maxPending + '），请稍后重试';
-    return { status: 503, body: buildResponse(2002, msg, '', linkid) };
+    return { status: 503, body: buildResponse(2002, msg, '') };
   }
 
   // 入队
   const { task_id } = enqueue(iface, body as ProcessRequest);
-  const resp = buildResponse(0, 'success', task_id, linkid);
+  const resp = buildResponse(0, 'success', task_id);
   taskLogsStore.updateResult(task_id, { request_response: JSON.stringify(resp) });
   return { status: 200, body: resp };
 }
@@ -67,7 +57,7 @@ export function createProcessRouter(cfg: Config): Router {
     if (result.status >= 400) {
       log.warn({ from_ip: fromIp, path: interfacePath, request: req.body, response: result.body }, 'request_rejected');
     } else {
-      log.info({ from_ip: fromIp, task_id: result.body.task_id, linkid: result.body.linkid, path: interfacePath, response: result.body }, 'api_request_completed');
+      log.info({ from_ip: fromIp, task_id: result.body.task_id, path: interfacePath, response: result.body }, 'api_request_completed');
     }
 
     res.status(result.status).json(result.body);
@@ -76,13 +66,12 @@ export function createProcessRouter(cfg: Config): Router {
   return router;
 }
 
-function buildResponse(code: number, message: string, taskId: string, linkid: string) {
+function buildResponse(code: number, message: string, taskId: string) {
   const resp: Record<string, unknown> = {
     code,
     timestamp: nowReadable(),
     message,
   };
   if (taskId) resp.task_id = taskId;
-  if (linkid) resp.linkid = linkid;
   return resp;
 }

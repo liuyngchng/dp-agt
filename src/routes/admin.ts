@@ -12,7 +12,7 @@ import { getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk';
 import type { RunSdkOptions, RunRequest } from '../types.js';
 import { interfacesStore, taskLogsStore, configStore, usersStore, sessionsStore, hashPasswordSync, promptConfigStore, getDb, sdkTracesStore, exportJobsStore } from '../store.js';
 import { subscribe, unsubscribe, sendSSE } from '../services/sse-bus.js';
-import { cancelTask, cancelByLinkidInQueue, getRunningCount, getPendingCount } from '../services/task-queue.js';
+import { cancelTask, cancelBySessionKeyInQueue, getRunningCount, getPendingCount } from '../services/task-queue.js';
 import { getRunnerByName, getRunnerById, getRunnerHttpConfig, getRunnersOverview, markDispatched, markFinished } from '../services/dispatcher.js';
 import { proxyGet, proxyDelete, streamRun } from '../services/runner-client.js';
 import { getLogger } from '../logger.js';
@@ -25,9 +25,8 @@ import multer from 'multer';
 import { createGzip } from 'node:zlib';
 import tarFs from 'tar-fs';
 import tarStream from 'tar-stream';
-import { loadPromptFromDisk, rescanPromptsDir, listAllPromptFiles } from '../services/prompt-engine.js';
-import { buildEnv, buildClaudeMd } from '../services/sdk-runner.js';
-import { buildOutputOnlyEvents, renderHistoryHtml, renderHistoryMd } from '../services/timeline.js';
+import { loadPromptFromDisk, rescanPromptsDir, listAllPromptFiles, extractDisplayField } from '../services/prompt-engine.js';
+import { buildEnv, buildClaudeMd, sanitizeDirName } from '../services/sdk-runner.js';
 import { listMemories, getMemory, saveMemory, deleteMemory, ensureMemoryDir } from '../services/memory-store.js';
 import { syncMemoryToRunners } from '../services/memory-sync.js';
 import { xmindToMarkdown } from '../services/xmind.js';
@@ -38,8 +37,8 @@ import type { TaskLog } from '../types.js';
 const log = getLogger();
 
 /** 会话工作目录根路径（与下方各 session 路由保持一致） */
-function sessionWorkDir(cfg: Config, linkid: string): string {
-  return join(cfg.sys.runtime_dir, 'tasks', sanitizeLinkid(linkid));
+function sessionWorkDir(cfg: Config, sessionId: string): string {
+  return join(cfg.sys.runtime_dir, 'tasks', sanitizeDirName(sessionId));
 }
 
 /** 若该 session 归属某个远端 runner，返回其 addr；否则返回 null（本机处理） */
@@ -255,7 +254,7 @@ export function createAdminRouter(cfg: Config): Router {
     if (result.status >= 400) {
       log.warn({ by: cu?.uname, from_ip: fromIp, path: interface_path, request: request_body, response: result.body }, 'simulate_request_rejected');
     } else {
-      log.info({ by: cu?.uname, from_ip: fromIp, task_id: result.body.task_id, linkid: result.body.linkid, path: interface_path, response: result.body }, 'simulate_task_enqueued');
+      log.info({ by: cu?.uname, from_ip: fromIp, task_id: result.body.task_id, path: interface_path, response: result.body }, 'simulate_task_enqueued');
     }
 
     res.status(result.status).json(result.body);
@@ -267,16 +266,17 @@ export function createAdminRouter(cfg: Config): Router {
     const page = Math.max(1, parseInt(String(req.query.page), 10) || 1);
     const pageSize = Math.min(parseInt(String(req.query.page_size), 10) || 10, 100);
     const { items, total } = taskLogsStore.listPaged((page - 1) * pageSize, pageSize);
+    const displayField = configStore.get('sys.display_field') ?? cfg.sys.display_field ?? '';
     res.json({ code: 0, data: {
       total,
       page,
       page_size: pageSize,
+      display_field: displayField,
       items: items.map((t) => ({
         task_id: t.task_id,
-        linkid: t.linkid,
         session_id: t.session_id,
         session_status: t.session_id ? (sessionsStore.get(t.session_id)?.status ?? 'closed') : null,
-        title: extractTitle(t.request_body),
+        title: extractDisplayValue(cfg, t.request_body),
         path: t.path,
         status: t.status,
         error_message: t.error_message,
@@ -296,7 +296,7 @@ export function createAdminRouter(cfg: Config): Router {
     }
     res.json({ code: 0, data: {
       ...task,
-      title: extractTitle(task.request_body),
+      title: extractDisplayValue(cfg, task.request_body),
       request_body: safeParse(task.request_body),
       request_response: safeParse(task.request_response),
     }});
@@ -356,34 +356,33 @@ export function createAdminRouter(cfg: Config): Router {
     }
 
     const session = sessionsStore.get(session_id);
-    const linkid = session?.linkid || '';
 
     // 远端 runner：代理转发
     const runnerAddr = resolveSessionRunnerAddr(session);
     if (runnerAddr) {
       try {
         const httpCfg = getRunnerHttpConfig();
-        const r = await proxyGet(runnerAddr, `/session/${encodeURIComponent(linkid)}/messages?session_id=${encodeURIComponent(session_id)}`, httpCfg);
-        log.info({ session_id, linkid, runnerAddr, proxied: true }, 'session_messages_proxied');
+        const r = await proxyGet(runnerAddr, `/session/${encodeURIComponent(session_id)}/messages?session_id=${encodeURIComponent(session_id)}`, httpCfg);
+        log.info({ session_id, runnerAddr, proxied: true }, 'session_messages_proxied');
         res.status(r.statusCode).json(r.body);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        log.error({ session_id, linkid, runnerAddr, error: msg }, 'session_proxy_messages_error');
+        log.error({ session_id, runnerAddr, error: msg }, 'session_proxy_messages_error');
         res.status(502).json({ code: 1001, message: '代理读取会话记录失败: ' + msg });
       }
       return;
     }
 
     // 本机读取
-    const workDir = join(cfg.sys.runtime_dir, 'tasks', sanitizeLinkid(linkid));
-    log.info({ session_id, linkid, workDir, dirExists: existsSync(workDir), sessionFound: !!session }, 'session_messages_request');
+    const workDir = sessionWorkDir(cfg, session_id);
+    log.info({ session_id, workDir, dirExists: existsSync(workDir), sessionFound: !!session }, 'session_messages_request');
     try {
       const messages = await getSessionMessages(session_id, { dir: workDir, includeSystemMessages: false });
       log.info({ session_id, messageCount: messages.length }, 'session_messages_result');
       res.json({ code: 0, data: { session_id, messages } });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      log.error({ session_id, linkid, workDir, error: msg }, 'session_messages_error');
+      log.error({ session_id, workDir, error: msg }, 'session_messages_error');
       res.status(500).json({ code: 1001, message: '读取会话记录失败: ' + msg });
     }
   });
@@ -397,7 +396,6 @@ export function createAdminRouter(cfg: Config): Router {
     }
 
     const session = sessionsStore.get(session_id);
-    const linkid = session?.linkid || '';
     const runnerAddr = resolveSessionRunnerAddr(session);
 
     res.writeHead(200, {
@@ -412,7 +410,7 @@ export function createAdminRouter(cfg: Config): Router {
       // 远端 session：从 runner 代理拉取 snapshot
       try {
         const httpCfg = getRunnerHttpConfig();
-        const r = await proxyGet(runnerAddr, `/session/${encodeURIComponent(linkid)}/messages?session_id=${encodeURIComponent(session_id)}`, httpCfg);
+        const r = await proxyGet(runnerAddr, `/session/${encodeURIComponent(session_id)}/messages?session_id=${encodeURIComponent(session_id)}`, httpCfg);
         const data = (r.body as Record<string, unknown>)?.data as Record<string, unknown> | undefined;
         sendSSE(res, { type: 'snapshot', messages: data?.messages ?? [] });
       } catch {
@@ -420,14 +418,14 @@ export function createAdminRouter(cfg: Config): Router {
       }
     } else {
       // 本机
-      const workDir = join(cfg.sys.runtime_dir, 'tasks', sanitizeLinkid(linkid));
+      const workDir = sessionWorkDir(cfg, session_id);
       try {
         const messages = await getSessionMessages(session_id, { dir: workDir, includeSystemMessages: false });
-        log.info({ session_id, linkid, workDir, dirExists: existsSync(workDir), sessionFound: !!session, messageCount: messages.length }, 'session_stream_snapshot');
+        log.info({ session_id, workDir, dirExists: existsSync(workDir), sessionFound: !!session, messageCount: messages.length }, 'session_stream_snapshot');
         sendSSE(res, { type: 'snapshot', messages });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        log.error({ session_id, linkid, workDir, error: msg }, 'session_stream_snapshot_error');
+        log.error({ session_id, workDir, error: msg }, 'session_stream_snapshot_error');
         sendSSE(res, { type: 'error', message: msg });
       }
     }
@@ -468,32 +466,31 @@ export function createAdminRouter(cfg: Config): Router {
       return;
     }
 
-    // 先中断该 linkid 下还在队列中的任务（处理中 / 链上等待 / 排队）——控制面内存队列
-    const aborted = cancelByLinkidInQueue(session.linkid);
+    // 先中断该 session 下还在队列中的任务（处理中 / 链上等待 / 排队）——控制面内存队列
+    const aborted = cancelBySessionKeyInQueue(session.session_key);
 
-    // 远端 runner：委托其删 workdir + 中断该 linkid 的 SDK（runner 本地）
+    // 远端 runner：委托其删 workdir + 中断该 session 的 SDK（runner 本地）
     const runnerAddr = resolveSessionRunnerAddr(session);
     if (runnerAddr) {
       try {
         const httpCfg = getRunnerHttpConfig();
-        await proxyDelete(runnerAddr, `/session/${encodeURIComponent(session.linkid)}`, httpCfg);
+        await proxyDelete(runnerAddr, `/session/${encodeURIComponent(session.session_id)}`, httpCfg);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        log.warn({ session_id, linkid: session.linkid, runnerAddr, error: msg }, 'session_proxy_delete_error');
+        log.warn({ session_id, runnerAddr, error: msg }, 'session_proxy_delete_error');
         // runner 已 down 时，本地删不了远端 workdir，仍继续做逻辑删除
       }
     } else {
-      const workDir = sessionWorkDir(cfg, session.linkid);
+      const workDir = sessionWorkDir(cfg, session.session_id);
       if (existsSync(workDir)) {
         try { rmSync(workDir, { recursive: true, force: true }); } catch { /* 删除失败不阻塞 */ }
       }
     }
 
-    // 逻辑删除：该 linkid 下未完成任务标记为 cancelled，session 标记为 closed
-    const cancelled = taskLogsStore.cancelByLinkid(session.linkid);
+    // 逻辑删除：session 标记为 closed
     sessionsStore.close(session_id);
     const cu = getCurrentUser(req);
-    log.info({ by: cu?.uname, from_ip: clientIp(req), session_id, linkid: session.linkid, abortedTasks: aborted, cancelledTasks: cancelled }, 'session_deleted');
+    log.info({ by: cu?.uname, from_ip: clientIp(req), session_id, abortedTasks: aborted }, 'session_deleted');
     res.json({ code: 0, message: '已删除' });
   });
 
@@ -512,7 +509,7 @@ export function createAdminRouter(cfg: Config): Router {
     if (runnerAddr) {
       try {
         const httpCfg = getRunnerHttpConfig();
-        const r = await proxyGet(runnerAddr, `/session/${encodeURIComponent(session.linkid)}/files`, httpCfg);
+        const r = await proxyGet(runnerAddr, `/session/${encodeURIComponent(session.session_id)}/files`, httpCfg);
         res.status(r.statusCode).json(r.body);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -521,7 +518,7 @@ export function createAdminRouter(cfg: Config): Router {
       return;
     }
 
-    const workDir = sessionWorkDir(cfg, session.linkid);
+    const workDir = sessionWorkDir(cfg, session.session_id);
     if (!existsSync(workDir)) {
       res.json({ code: 0, data: { workDir, files: [] } });
       return;
@@ -575,7 +572,7 @@ export function createAdminRouter(cfg: Config): Router {
     if (runnerAddr) {
       try {
         const httpCfg = getRunnerHttpConfig();
-        const r = await proxyGet(runnerAddr, `/session/${encodeURIComponent(session.linkid)}/file-content?path=${encodeURIComponent(relPath)}`, httpCfg);
+        const r = await proxyGet(runnerAddr, `/session/${encodeURIComponent(session.session_id)}/file-content?path=${encodeURIComponent(relPath)}`, httpCfg);
         res.status(r.statusCode).json(r.body);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -584,7 +581,7 @@ export function createAdminRouter(cfg: Config): Router {
       return;
     }
 
-    const workDir = sessionWorkDir(cfg, session.linkid);
+    const workDir = sessionWorkDir(cfg, session.session_id);
     const fullPath = join(workDir, relPath);
 
     // 防止路径穿越
@@ -631,7 +628,7 @@ export function createAdminRouter(cfg: Config): Router {
     const runnerAddr = resolveSessionRunnerAddr(session);
     if (runnerAddr) {
       // 代理下载：直接 pipe runner 的响应流到客户端
-      const { protocol, hostname, port, path } = buildRunnerProxyTarget(runnerAddr, `/session/${encodeURIComponent(session.linkid)}/file-download?path=${encodeURIComponent(relPath)}`);
+      const { protocol, hostname, port, path } = buildRunnerProxyTarget(runnerAddr, `/session/${encodeURIComponent(session.session_id)}/file-download?path=${encodeURIComponent(relPath)}`);
       const doReq = protocol === 'https:' ? httpsRequest : httpRequest;
       const httpCfg = getRunnerHttpConfig();
       const proxyReq = doReq({
@@ -659,7 +656,7 @@ export function createAdminRouter(cfg: Config): Router {
       return;
     }
 
-    const workDir = sessionWorkDir(cfg, session.linkid);
+    const workDir = sessionWorkDir(cfg, session.session_id);
     const fullPath = join(workDir, relPath);
 
     // 防止路径穿越
@@ -694,14 +691,15 @@ export function createAdminRouter(cfg: Config): Router {
     }
     const cu = getCurrentUser(req);
     const fromIp = clientIp(req);
-    const linkid = 'chat-' + uuidv4();
-    const workDir = join(cfg.sys.runtime_dir, 'tasks', sanitizeLinkid(linkid));
+    // 聊天会话不复用业务上下文，预生成独立 session_id，同时作为工作目录名与 pinned session id。
+    const sessionId = uuidv4();
+    const workDir = sessionWorkDir(cfg, sessionId);
     try {
       mkdirSync(workDir, { recursive: true });
       writeFileSync(join(workDir, 'CLAUDE.md'), await buildClaudeMd(cfg.sys.data_dir), 'utf8');
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      log.error({ by: cu?.uname, from_ip: fromIp, linkid, workDir, error: msg }, 'chat_new_workdir_failed');
+      log.error({ by: cu?.uname, from_ip: fromIp, sessionId, workDir, error: msg }, 'chat_new_workdir_failed');
       res.status(500).json({ code: 1001, message: '创建聊天工作目录失败: ' + msg });
       return;
     }
@@ -724,6 +722,7 @@ export function createAdminRouter(cfg: Config): Router {
           model: cfg.llm.model,
           env: buildEnv(cfg),
           systemPrompt: { type: 'preset', preset: 'claude_code' },
+          sessionId,
         },
       });
 
@@ -731,15 +730,15 @@ export function createAdminRouter(cfg: Config): Router {
         const sid = (m as Record<string, unknown>).session_id;
         if (!capturedSessionId && typeof sid === 'string' && sid) {
           capturedSessionId = sid;
-          sessionsStore.upsert(sid, linkid);
-          log.info({ by: cu?.uname, from_ip: fromIp, sessionId: sid, linkid, workDir }, 'chat_new_session_created');
+          sessionsStore.upsert(sid, null);
+          log.info({ by: cu?.uname, from_ip: fromIp, sessionId: sid, workDir }, 'chat_new_session_created');
         }
         sendSSE(res, m);
       }
-      sendSSE(res, { type: 'end', session_id: capturedSessionId, linkid });
+      sendSSE(res, { type: 'end', session_id: capturedSessionId });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      log.error({ by: cu?.uname, from_ip: fromIp, linkid, workDir, error: msg }, 'chat_new_error');
+      log.error({ by: cu?.uname, from_ip: fromIp, sessionId, workDir, error: msg }, 'chat_new_error');
       sendSSE(res, { type: 'error', message: msg });
     }
     res.end();
@@ -761,7 +760,6 @@ export function createAdminRouter(cfg: Config): Router {
       res.status(404).json({ code: 1001, message: '会话不存在' });
       return;
     }
-    const linkid = session.linkid;
 
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -786,7 +784,7 @@ export function createAdminRouter(cfg: Config): Router {
       };
       const runReq: RunRequest = {
         task_id: 'chat-' + uuidv4(),
-        linkid,
+        session_id,
         mode: 'chat',
         prompt: message,
         claude_md: null,            // resume：不覆盖既有 CLAUDE.md
@@ -795,7 +793,7 @@ export function createAdminRouter(cfg: Config): Router {
         env: buildEnv(cfg, true) as Record<string, string>,
       };
 
-      log.info({ by: cu?.uname, from_ip: fromIp, session_id, linkid, runnerId, runnerAddr }, 'session_chat_dispatch_runner');
+      log.info({ by: cu?.uname, from_ip: fromIp, session_id, runnerId, runnerAddr }, 'session_chat_dispatch_runner');
 
       const httpCfg = getRunnerHttpConfig();
       markDispatched(runnerId);
@@ -812,7 +810,7 @@ export function createAdminRouter(cfg: Config): Router {
         switch (frame.type) {
           case 'session':
             // resume 命中时 frame.session_id 与原 session 一致；若 runner 降级新建则为新 id
-            sessionsStore.upsert(frame.session_id, linkid, runnerId);
+            sessionsStore.upsert(frame.session_id, session.session_key, runnerId);
             break;
           case 'resume_gone':
             sessionsStore.close(frame.session_id);
@@ -833,8 +831,8 @@ export function createAdminRouter(cfg: Config): Router {
     }
 
     // 本机 session：控制面本地直接续跑
-    const workDir = join(cfg.sys.runtime_dir, 'tasks', sanitizeLinkid(linkid));
-    log.info({ by: cu?.uname, from_ip: fromIp, session_id, linkid, workDir, dirExists: existsSync(workDir) }, 'session_chat_start');
+    const workDir = sessionWorkDir(cfg, session_id);
+    log.info({ by: cu?.uname, from_ip: fromIp, session_id, workDir, dirExists: existsSync(workDir) }, 'session_chat_start');
 
     try {
       const q = query({
@@ -867,10 +865,9 @@ export function createAdminRouter(cfg: Config): Router {
 
   // ---- 任务审查 ----
 
-  // 任务审查列表：默认最近 N 条；支持按 task_id 精确查询（limit 1）或 linkid 精确查询（limit 50）
+  // 任务审查列表：默认最近 N 条；支持按 task_id 精确查询（limit 1）
   router.get('/admin/audit', (req: Request, res: Response) => {
     const taskId = typeof req.query.task_id === 'string' ? req.query.task_id.trim() : '';
-    const linkid = typeof req.query.linkid === 'string' ? req.query.linkid.trim() : '';
     const page = Math.max(1, parseInt(String(req.query.page), 10) || 1);
     const pageSize = Math.min(parseInt(String(req.query.page_size), 10) || 10, 100);
 
@@ -883,10 +880,6 @@ export function createAdminRouter(cfg: Config): Router {
         items = [task];
         total = 1;
       }
-    } else if (linkid) {
-      // 同一 linkid 可有多轮任务，精确匹配，最多 50 条
-      items = taskLogsStore.listLightByLinkid(linkid);
-      total = items.length;
     } else {
       // 最近 N 条（轻量列）
       const paged = taskLogsStore.listPaged((page - 1) * pageSize, pageSize);
@@ -894,17 +887,18 @@ export function createAdminRouter(cfg: Config): Router {
       total = paged.total;
     }
 
+    const displayField = configStore.get('sys.display_field') ?? cfg.sys.display_field ?? '';
     res.json({
       code: 0,
       data: {
         total,
         page,
         page_size: pageSize,
+        display_field: displayField,
         items: items.map((t) => ({
           task_id: t.task_id,
-          linkid: t.linkid,
           session_id: t.session_id,
-          title: extractTitle(t.request_body),
+          title: extractDisplayValue(cfg, t.request_body),
           path: t.path,
           status: t.status,
           created_at: t.created_at,
@@ -924,9 +918,8 @@ export function createAdminRouter(cfg: Config): Router {
       code: 0,
       data: {
         task_id: task.task_id,
-        linkid: task.linkid,
         session_id: task.session_id,
-        title: extractTitle(task.request_body),
+        title: extractDisplayValue(cfg, task.request_body),
         path: task.path,
         status: task.status,
         error_message: task.error_message,
@@ -943,57 +936,19 @@ export function createAdminRouter(cfg: Config): Router {
     });
   });
 
-  // 会话处理时间线（按 linkid 聚合所有 task）
-  router.get('/admin/audit/link/:linkid/timeline', (req: Request, res: Response) => {
-    const { linkid } = req.params;
-    const format = typeof req.query.format === 'string' ? req.query.format.toLowerCase() : 'json';
-
-    const tasks = taskLogsStore.listByLinkid(linkid);
-    if (tasks.length === 0) {
-      res.status(404).json({ code: 1001, message: '该 linkid 下无任务记录' });
-      return;
-    }
-
-    const historyTasks = tasks.map(t => ({
-      task_id: t.task_id,
-      session_id: t.session_id,
-      title: extractTitle(t.request_body),
-      path: t.path,
-      status: t.status,
-      error_message: t.error_message,
-      created_at: t.created_at,
-      finished_at: t.finished_at,
-      events: buildOutputOnlyEvents(t),
-    }));
-
-    log.info({ linkid, taskCount: tasks.length, format }, 'admin_link_timeline');
-
-    if (format === 'html') {
-      res.contentType('text/html; charset=utf-8').send(renderHistoryHtml(linkid, historyTasks));
-      return;
-    }
-    if (format === 'md') {
-      res.contentType('text/markdown; charset=utf-8').send(renderHistoryMd(linkid, historyTasks));
-      return;
-    }
-
-    res.json({
-      code: 0,
-      data: { linkid, total: historyTasks.length, tasks: historyTasks },
-    });
-  });
-
   // ---- 系统设置（仅管理员） ----
 
   router.get('/admin/sys-config', (req: Request, res: Response) => {
     const name = configStore.get('sys.name') || '';
+    const sessionKey = configStore.get('sys.session_key') ?? cfg.sys.session_key ?? '';
+    const displayField = configStore.get('sys.display_field') ?? cfg.sys.display_field ?? '';
     const apiAuthEnabled = configStore.get('api_auth_enabled');
     // token 已哈希存储，不再回传哈希值，仅告知是否已配置
     const apiAuthTokenSet = !!configStore.get('api_auth_token');
     res.json({
       code: 0,
       data: {
-        sys: { name },
+        sys: { name, session_key: sessionKey, display_field: displayField },
         api: {
           auth_enabled: apiAuthEnabled === '1',
           auth_token: '', // 不回传 token/哈希
@@ -1005,11 +960,19 @@ export function createAdminRouter(cfg: Config): Router {
 
   router.put('/admin/sys-config', (req: Request, res: Response) => {
     const { sys, api } = req.body as {
-      sys?: { name?: string };
+      sys?: { name?: string; session_key?: string; display_field?: string };
       api?: { auth_enabled?: boolean; auth_token?: string };
     };
     if (sys && typeof sys.name === 'string' && sys.name.trim()) {
       configStore.set('sys.name', sys.name.trim(), '系统名称');
+    }
+    if (sys && typeof sys.session_key === 'string') {
+      // 会话分组字段：空 = 不复用，每次新建；支持点号嵌套（如 user.id）
+      configStore.set('sys.session_key', sys.session_key.trim(), '会话分组依据字段（JSON 根路径）');
+    }
+    if (sys && typeof sys.display_field === 'string') {
+      // 列表/详情展示字段：空 = 不显示标题列；支持点号嵌套（如 form_data.标题）
+      configStore.set('sys.display_field', sys.display_field.trim(), '任务展示字段（JSON 根路径）');
     }
     if (api) {
       configStore.set(
@@ -1024,7 +987,7 @@ export function createAdminRouter(cfg: Config): Router {
       }
     }
     const cu = getCurrentUser(req);
-    log.info({ by: cu?.uname, from_ip: clientIp(req), sys_name: sys?.name, api_auth_enabled: api?.auth_enabled }, 'admin_update_sys_config');
+    log.info({ by: cu?.uname, from_ip: clientIp(req), sys_name: sys?.name, session_key: sys?.session_key, display_field: sys?.display_field, api_auth_enabled: api?.auth_enabled }, 'admin_update_sys_config');
     res.json({ code: 0, message: '保存成功' });
   });
 
@@ -1336,7 +1299,7 @@ export function createAdminRouter(cfg: Config): Router {
     }
 
     const validKeys = new Set(promptConfigStore.listKeys());
-    const builtinKeys = new Set(['request.body', 'request.linkid', 'request.files',
+    const builtinKeys = new Set(['request.body', 'request.files',
       'request.form_data', 'request.approval_history']);
     for (const k of builtinKeys) validKeys.add(k);
 
@@ -1658,7 +1621,7 @@ export function createAdminRouter(cfg: Config): Router {
 
   // 可管理的表清单
   const DATA_TABLES = [
-    { id: 'sessions', label: '会话表（sessions）', note: '会话与 linkid 的映射，删除后同一 linkid 再提交会新建会话' },
+    { id: 'sessions', label: '会话表（sessions）', note: '会话与 session_key 的映射，删除后同一 session_key 再提交会新建会话' },
     { id: 'task_logs', label: '任务日志表（task_logs）', note: '任务执行记录、时间线等审计数据（不含 sdk_trace）' },
     { id: 'sdk_traces', label: 'SDK Trace 表（sdk_traces）', note: 'Agent SDK 全量消息流 JSON，体积大，独立存储' },
   ];
@@ -1696,9 +1659,8 @@ export function createAdminRouter(cfg: Config): Router {
         total: items.length,
         items: items.map((task) => ({
           task_id: task.task_id,
-          linkid: task.linkid,
           session_id: task.session_id,
-          title: extractTitle(task.request_body),
+          title: extractDisplayValue(cfg, task.request_body),
           path: task.path,
           status: task.status,
           created_at: task.created_at,
@@ -1708,23 +1670,18 @@ export function createAdminRouter(cfg: Config): Router {
     });
   });
 
-  // 按 task_id 或 linkid 查询任务（用于数据管理：先查再导出 sdk_trace）
-  // 精确匹配，只返回轻量列（不含 sdk_trace 大字段）；task_id limit 1，linkid limit 50
+  // 按 task_id 查询任务（用于数据管理：先查再导出 sdk_trace）
+  // 精确匹配，只返回轻量列（不含 sdk_trace 大字段）；task_id limit 1
   router.get('/admin/data-tables/task_logs/query', (req: Request, res: Response) => {
     const taskId = typeof req.query.task_id === 'string' ? req.query.task_id.trim() : '';
-    const linkid = typeof req.query.linkid === 'string' ? req.query.linkid.trim() : '';
-    if (!taskId && !linkid) {
-      res.status(400).json({ code: 1001, message: '必须指定 task_id 或 linkid' });
+    if (!taskId) {
+      res.status(400).json({ code: 1001, message: '必须指定 task_id' });
       return;
     }
 
     let tasks: TaskLog[] = [];
-    if (taskId) {
-      const task = taskLogsStore.getLightByTaskId(taskId);
-      if (task) tasks = [task];
-    } else {
-      tasks = taskLogsStore.listLightByLinkid(linkid);
-    }
+    const task = taskLogsStore.getLightByTaskId(taskId);
+    if (task) tasks = [task];
 
     if (tasks.length === 0) {
       res.status(404).json({ code: 1001, message: '未找到匹配的任务' });
@@ -1737,9 +1694,8 @@ export function createAdminRouter(cfg: Config): Router {
         total: tasks.length,
         items: tasks.map((task) => ({
           task_id: task.task_id,
-          linkid: task.linkid,
           session_id: task.session_id,
-          title: extractTitle(task.request_body),
+          title: extractDisplayValue(cfg, task.request_body),
           path: task.path,
           status: task.status,
           created_at: task.created_at,
@@ -1780,7 +1736,7 @@ export function createAdminRouter(cfg: Config): Router {
       'Content-Length': Buffer.byteLength(exportTrace),
     });
     res.end(exportTrace);
-    log.info({ task_id, linkid: task.linkid, traceLen: exportTrace.length }, 'data_task_sdk_trace_exported');
+    log.info({ task_id, traceLen: exportTrace.length }, 'data_task_sdk_trace_exported');
   });
 
   // ---- 异步导出 task_logs → CSV ----
@@ -1911,7 +1867,7 @@ export function createAdminRouter(cfg: Config): Router {
     if (id === 'sessions') {
       const sessions = sessionsStore.listAll();
       for (const s of sessions) {
-        const workDir = join(cfg.sys.runtime_dir, 'tasks', sanitizeLinkid(s.linkid));
+        const workDir = sessionWorkDir(cfg, s.session_id);
         if (existsSync(workDir)) {
           try { rmSync(workDir, { recursive: true, force: true }); } catch { /* 删除失败不阻塞 */ }
         }
@@ -2029,10 +1985,6 @@ function fmtSize(bytes: number): string {
   return (bytes / 1048576).toFixed(1) + ' MB';
 }
 
-function sanitizeLinkid(linkid: string): string {
-  return linkid.replace(/[/\\:*?"<>|]/g, '_');
-}
-
 /** 还原 multer 对中文文件名的 latin1→UTF-8 解码问题。
    *  multer（busboy）解析 multipart 文件名时固定按 latin1 解码，中文等
    *  非 ASCII 字符会变成乱码。此处将 latin1 字节重新按 UTF-8 解码还原。
@@ -2051,19 +2003,9 @@ function safeParse(s: string | null): unknown {
   try { return JSON.parse(s); } catch { return s; }
 }
 
-function extractTitle(requestBody: string | null): string {
-  if (!requestBody) return '-';
-  try {
-    const obj = JSON.parse(requestBody);
-    const title =
-      (obj.form_data && (obj.form_data.title || obj.form_data.标题)) ||
-      obj.title ||
-      obj.标题 ||
-      '';
-    return title || '-';
-  } catch {
-    return '-';
-  }
+function extractDisplayValue(cfg: Config, requestBody: string | null): string | null {
+  const field = configStore.get('sys.display_field') ?? cfg.sys.display_field ?? '';
+  return extractDisplayField(requestBody, field);
 }
 
 function detectPrimaryIp(): string {

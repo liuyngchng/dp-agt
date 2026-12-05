@@ -233,9 +233,9 @@
             <div class="cfg-section" id="section-tasks">
                 <h2><i class="fas fa-list-alt"></i> 任务监控</h2>
                 <div class="table-scroll">
-<table class="result-table">
-                    <thead><tr><th class="col-seq">序号</th><th class="col-title">标题</th><th>访问路径</th><th>LinkID</th><th>状态</th><th class="col-date">开始时间</th><th class="col-date">完成时间</th><th class="col-action">跟踪</th></tr></thead>
-                    <tbody id="tasksTbody"><tr><td colspan="8" style="text-align:center;color:#999;">加载中...</td></tr></tbody>
+<table class="result-table" id="tasksTable">
+                    <thead id="tasksThead"><tr><th class="col-seq">序号</th><th class="col-title">标题</th><th>访问路径</th><th>状态</th><th class="col-date">开始时间</th><th class="col-date">完成时间</th><th class="col-action">跟踪</th></tr></thead>
+                    <tbody id="tasksTbody"><tr><td colspan="7" style="text-align:center;color:#999;">加载中...</td></tr></tbody>
                 </table>
 </div>
                 <div id="tasksPager" class="pager" style="margin-top:16px;display:flex;align-items:center;justify-content:center;gap:12px;"></div>
@@ -304,10 +304,6 @@
                             <label>Task ID</label>
                             <input type="text" id="auditTaskId" placeholder="输入 Task ID" style="width:100%;">
                         </div>
-                        <div class="form-g" style="margin-bottom:0;flex:1;min-width:220px;">
-                            <label>Link ID</label>
-                            <input type="text" id="auditLinkId" placeholder="输入 Link ID" style="width:100%;">
-                        </div>
                         <button class="cfg-btn cfg-btn-save" onclick="loadAudit(1)" style="flex-shrink:0;">
                             <i class="fas fa-search"></i> 查询
                         </button>
@@ -317,9 +313,9 @@
                     </div>
 
                     <div class="table-scroll">
-<table class="result-table">
-                        <thead><tr><th class="col-seq">序号</th><th class="col-title">标题</th><th>访问路径</th><th>LinkID</th><th>状态</th><th class="col-date">创建时间</th><th class="col-action">时间线</th></tr></thead>
-                        <tbody id="auditTbody"><tr><td colspan="9" style="text-align:center;color:#999;">加载中...</td></tr></tbody>
+<table class="result-table" id="auditTable">
+                        <thead id="auditThead"><tr><th class="col-seq">序号</th><th class="col-title">标题</th><th>访问路径</th><th>状态</th><th class="col-date">创建时间</th><th class="col-action">时间线</th></tr></thead>
+                        <tbody id="auditTbody"><tr><td colspan="7" style="text-align:center;color:#999;">加载中...</td></tr></tbody>
                     </table>
 </div>
                     <div id="auditPager" class="pager" style="margin-top:16px;display:flex;align-items:center;justify-content:center;gap:12px;"></div>
@@ -331,11 +327,11 @@
                     <div style="display:flex;gap:12px;margin-bottom:20px;align-items:center;">
                         <button type="button" class="cfg-btn cfg-btn-save" onclick="newChat()"><i class="fas fa-plus"></i> 新建聊天</button>
                         <button type="button" class="cfg-btn cfg-btn-reset" onclick="loadSessions()"><i class="fas fa-sync-alt"></i> 刷新</button>
-                        <span style="color:#888;font-size:0.85rem;">删除会话会同时清理该公文的 SDK 工作目录（含上下文快照）</span>
+                        <span style="color:#888;font-size:0.85rem;">删除会话会同时清理该会话的 SDK 工作目录（含上下文快照）</span>
                     </div>
                     <div class="table-scroll">
                         <table class="result-table">
-                            <thead><tr><th class="col-seq">序号</th><th>LinkID</th><th>状态</th><th class="col-date">创建时间</th><th class="col-date">更新时间</th><th class="col-action">操作</th></tr></thead>
+                            <thead><tr><th class="col-seq">序号</th><th>Session ID</th><th>状态</th><th class="col-date">创建时间</th><th class="col-date">更新时间</th><th class="col-action">操作</th></tr></thead>
                             <tbody id="sessionsTbody"><tr><td colspan="6" style="text-align:center;color:#999;">加载中...</td></tr></tbody>
                         </table>
                     </div>
@@ -382,6 +378,18 @@
                         <div class="form-g" style="max-width:610px;">
                             <label>系统名称</label>
                             <input type="text" id="sysName" style="width:100%;">
+                        </div>
+
+                        <div class="form-g" style="max-width:610px;">
+                            <label>会话分组字段（session_key）</label>
+                            <input type="text" id="sessionKey" placeholder="例如 docId 或 user.id，留空 = 不复用上下文" style="width:100%;">
+                            <div style="color:#888;font-size:0.8rem;margin-top:6px;">取请求体 JSON 根路径下该字段的值作为会话复用依据；同一值串行执行并复用上下文。</div>
+                        </div>
+
+                        <div class="form-g" style="max-width:610px;">
+                            <label>任务展示字段（标题）</label>
+                            <input type="text" id="displayField" placeholder="例如 form_data.标题，留空 = 不显示标题列" style="width:100%;">
+                            <div style="color:#888;font-size:0.8rem;margin-top:6px;">任务监控 / 审查列表中「标题」列取该字段值；未配置时整列隐藏。</div>
                         </div>
 
                         <h3 style="margin-top:24px;border-top:1px solid #e0e3e8;padding-top:20px;">对外 API 认证</h3>
@@ -528,7 +536,6 @@
                     <h3 style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
                         <span><i class="fas fa-history"></i> 任务执行时间线</span>
                         <button type="button" class="cfg-btn-sm" onclick="exportAuditMd()" style="margin-left:auto;"><i class="fas fa-download"></i> 导出HTML</button>
-                        <button type="button" class="cfg-btn-sm" id="linkTimelineExportMdBtn" onclick="exportLinkTimeline('md')" style="display:none;"><i class="fas fa-file-alt"></i> 导出MD</button>
                         <button type="button" class="cfg-btn-sm" onclick="closeAuditDetail()"><i class="fas fa-times"></i> 关闭</button>
                     </h3>
                     <div id="auditDetailContent" style="margin-top:20px;flex:1;min-height:0;display:flex;flex-direction:column;"></div>

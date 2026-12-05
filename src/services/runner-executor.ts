@@ -19,7 +19,7 @@ const log = getLogger();
 
 export interface RunnerActiveTask {
   taskId: string;
-  linkid: string;
+  sessionId: string;
   abortController: AbortController;
   lastActivity: number;        // 最后收到 SDK 消息的 Unix 毫秒
   watchdogKilled: boolean;
@@ -47,11 +47,11 @@ function sweepStuckTasks(timeoutMs: number, graceMs: number): void {
     if (item.lastActivity <= 0) continue;
     if (item.lastActivity > cutoff) continue;
 
-    log.warn({ taskId, linkid: item.linkid, timeoutMs, graceMs }, 'runner_watchdog_task_stuck');
+    log.warn({ taskId, sessionId: item.sessionId, timeoutMs, graceMs }, 'runner_watchdog_task_stuck');
 
-    const workDir = join(process.env.RUNTIME_DIR ?? './runtime', 'tasks', sanitizeDirName(item.linkid));
+    const workDir = join(process.env.RUNTIME_DIR ?? './runtime', 'tasks', sanitizeDirName(item.sessionId));
     const killed = killTaskProcessTree(workDir);
-    log.warn({ taskId, linkid: item.linkid, killed }, 'runner_watchdog_killed_process_tree');
+    log.warn({ taskId, sessionId: item.sessionId, killed }, 'runner_watchdog_killed_process_tree');
 
     item.watchdogKilled = true;
     item.abortController.abort();
@@ -69,11 +69,11 @@ export function runnerCancelTask(taskId: string): boolean {
   return true;
 }
 
-/** 清理指定 linkid 的任务（连接断开/主动取消时调用） */
-export function runnerCancelByLinkid(linkid: string): number {
+/** 清理指定 session_id 的任务（连接断开/主动取消时调用） */
+export function runnerCancelBySessionId(sessionId: string): number {
   let count = 0;
   for (const [taskId, item] of active) {
-    if (item.linkid === linkid) {
+    if (item.sessionId === sessionId) {
       item.abortController.abort();
       count++;
     }
@@ -90,9 +90,9 @@ export async function runnerExecute(
   res: ServerResponse,
   execCfg: { timeoutMs: number; graceMs: number; capacity: number },
 ): Promise<void> {
-  const { task_id, linkid, resume_session_id, prompt, claude_md, sdk_options, env } = req;
+  const { task_id, session_id, resume_session_id, prompt, claude_md, sdk_options, env } = req;
   const runtimeDir = process.env.RUNTIME_DIR ?? './runtime';
-  const workDir = join(runtimeDir, 'tasks', sanitizeDirName(linkid));
+  const workDir = join(runtimeDir, 'tasks', sanitizeDirName(session_id));
   // 会话 transcript 的读写必须指向同一个目录：
   // - 读：runner 启动时已设置 process.env.CLAUDE_CONFIG_DIR（见 runner/index.ts）
   // - 写：SDK 子进程的 env 由控制面下发且已剔除 CLAUDE_CONFIG_DIR，若不补回，
@@ -103,7 +103,7 @@ export async function runnerExecute(
   const abortController = new AbortController();
   const activeItem: RunnerActiveTask = {
     taskId: task_id,
-    linkid,
+    sessionId: session_id,
     abortController,
     lastActivity: 0,
     watchdogKilled: false,
@@ -116,7 +116,7 @@ export async function runnerExecute(
   // 连接断开：取消 SDK + 清理
   res.on('close', () => {
     if (!abortController.signal.aborted) {
-      log.info({ taskId: task_id, linkid }, 'runner_connection_closed_aborting');
+      log.info({ taskId: task_id, sessionId: session_id }, 'runner_connection_closed_aborting');
       abortController.abort();
     }
     active.delete(task_id);
@@ -128,6 +128,7 @@ export async function runnerExecute(
       prompt,
       claudeMd: claude_md,
       resumeSessionId: resume_session_id || undefined,
+      newSessionId: session_id,
       sdkOptions: sdk_options,
       env: { ...env, CLAUDE_CONFIG_DIR: configDir },
     };
@@ -149,7 +150,7 @@ export async function runnerExecute(
       },
     };
 
-    const result = await runAgentCore(linkid, task_id, input, abortController.signal, hooks);
+    const result = await runAgentCore(task_id, input, abortController.signal, hooks);
 
     // 最后帧：结果
     res.write(encodeFrame({
@@ -161,7 +162,7 @@ export async function runnerExecute(
     }) + '\n');
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    log.error({ taskId: task_id, linkid, error: msg }, 'runner_execute_unexpected_error');
+    log.error({ taskId: task_id, sessionId: session_id, error: msg }, 'runner_execute_unexpected_error');
 
     try {
       res.write(encodeFrame({

@@ -839,6 +839,7 @@ function closePromptPreview() {
 const TASKS_PAGE_SIZE = 10;
 let _tasksPage = 1;
 let _tasksTotal = 0;
+let _tasksDisplayField = '';
 
 async function loadTasks(page = 1) {
     _tasksPage = page;
@@ -847,15 +848,27 @@ async function loadTasks(page = 1) {
     const data = json.data || {};
     const list = Array.isArray(data.items) ? data.items : [];
     _tasksTotal = data.total || 0;
+    _tasksDisplayField = data.display_field || '';
     renderTasksPage(list);
+}
+
+// 按当前 display_field 是否配置，动态渲染表头（未配置时隐藏「标题」列）
+function renderTasksHeader() {
+    const thead = document.getElementById('tasksThead');
+    const showTitle = !!_tasksDisplayField;
+    const titleTh = showTitle ? '<th class="col-title">标题</th>' : '';
+    thead.innerHTML = '<tr><th class="col-seq">序号</th>' + titleTh + '<th>访问路径</th><th>状态</th><th class="col-date">开始时间</th><th class="col-date">完成时间</th><th class="col-action">跟踪</th></tr>';
+    return showTitle;
 }
 
 function renderTasksPage(list) {
     const total = _tasksTotal;
     const totalPages = Math.max(1, Math.ceil(total / TASKS_PAGE_SIZE));
     const tbody = document.getElementById('tasksTbody');
+    const showTitle = renderTasksHeader();
+    const colCount = showTitle ? 7 : 6;
     if (total === 0) {
-        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#999;padding:24px;">暂无任务</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="' + colCount + '" style="text-align:center;color:#999;padding:24px;">暂无任务</td></tr>';
         document.getElementById('tasksPager').innerHTML = '';
         return;
     }
@@ -877,22 +890,23 @@ function renderTasksPage(list) {
         const stopBtn = canStop
             ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-danger" onclick="event.stopPropagation();stopTask('${taskId}', '${escHtml(t.status || '')}')" title="停止任务" style="margin-left:4px;"><i class="fas fa-stop"></i></button>`
             : '';
+        const titleCell = showTitle
+            ? `<td class="col-title"><span title="${escHtml(title)}" onclick="toggleRowDetail('${rid}')" style="cursor:pointer;color:#4b6cb7;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:4px;">${titleDisplay}</span></td>`
+            : '';
         return `<tr class="main-row">
             <td class="col-seq">${no}</td>
-            <td class="col-title"><span title="${escHtml(title)}" onclick="toggleRowDetail('${rid}')" style="cursor:pointer;color:#4b6cb7;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:4px;">${titleDisplay}</span></td>
+            ${titleCell}
             <td title="${escHtml(ifacePathTip(t.path))}">${escHtml(t.path || '-')}</td>
-            <td><code style="font-size:0.78rem;">${escHtml((t.linkid || '-').substring(0,8))}...</code></td>
             <td>${statusText(t.status)}</td>
             <td class="col-date">${fmtTs(t.started_at)}</td>
             <td class="col-date">${fmtTs(t.finished_at)}</td>
             <td class="col-action">${viewBtn}</td>
         </tr>
         <tr class="row-detail" id="${rid}" style="display:none;">
-            <td colspan="8" style="padding:4px 12px 8px;font-size:0.82rem;color:#555;user-select:text;">
+            <td colspan="${colCount}" style="padding:4px 12px 8px;font-size:0.82rem;color:#555;user-select:text;">
                 <div style="display:flex;flex-direction:column;gap:6px;">
                     <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
                         <span><span class="audit-info-label">Task ID:</span> ${taskId}</span>
-                        <span><span class="audit-info-label">LinkID:</span> ${escHtml(t.linkid || '-')}</span>
                         <span style="margin-left:auto;">${stopBtn}</span>
                     </div>
                     <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
@@ -935,10 +949,13 @@ async function stopTask(taskId, status) {
 function taskDetailHtml(t) {
     let step = 0;
     const errMsg = t.error_message || '';
+    const titleRow = (t.title && t.title !== '-')
+        ? '<div class="task-info-row"><span class="task-info-label">标题：</span>' + escHtml(t.title) + '</div>'
+        : '';
     // 信息头 — 固定不动
     let html = '<div class="task-info-bar" style="flex-shrink:0;">' +
-        '<div class="task-info-row"><span class="task-info-label">标题：</span>' + escHtml(t.title || '-') + '</div>' +
-        '<div class="task-info-row"><span class="task-info-label">Task ID：</span>' + escHtml(t.task_id) + '<span class="task-info-label" style="margin-left:8px;">LinkID：</span>' + escHtml(t.linkid || '-') + '<span class="task-info-label" style="margin-left:8px;">Session：</span>' + escHtml((t.session_id || '-').substring(0,8)) + '</div>' +
+        titleRow +
+        '<div class="task-info-row"><span class="task-info-label">Task ID：</span>' + escHtml(t.task_id) + '<span class="task-info-label" style="margin-left:8px;">Session：</span>' + escHtml((t.session_id || '-').substring(0,8)) + '</div>' +
         '<div class="task-info-row"><span class="task-info-label">访问路径：</span><span title="' + escHtml(ifacePathTip(t.path)) + '">' + escHtml(t.path || '-') + '</span><span class="task-info-label" style="margin-left:8px;">状态：</span>' + statusText(t.status) + '</div>' +
         '<div class="task-info-row"><span class="task-info-label">创建：</span>' + fmtTs(t.created_at) + '<span class="task-info-label" style="margin-left:8px;">完成：</span>' + fmtTs(t.finished_at) + '</div>' +
         (errMsg ? '<div class="task-info-row" style="color:#c62828;"><span class="task-info-label">错误信息：</span>' + escHtml(errMsg) + '</div>' : '') +
@@ -1094,7 +1111,6 @@ function toggleTaskDetail(section) {
 }
 
 const DEFAULT_BODY = `{
-  "linkid": "sim-xxx",
   "callback_url": "",
   "files": [
     {"file_url": "http://example.com/doc.pdf", "file_name": "doc.pdf"}
@@ -1225,6 +1241,8 @@ async function loadSysConfig() {
         if (json.data) {
             const sysName = json.data.sys.name || 'AI 数字员工';
             document.getElementById('sysName').value = sysName;
+            document.getElementById('sessionKey').value = json.data.sys.session_key || '';
+            document.getElementById('displayField').value = json.data.sys.display_field || '';
             // 同步更新页面标题和 header
             const title = sysName;
             document.getElementById('pageTitle').textContent = title;
@@ -1350,7 +1368,11 @@ async function saveSysConfig() {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                sys: { name: document.getElementById('sysName').value },
+                sys: {
+                    name: document.getElementById('sysName').value,
+                    session_key: document.getElementById('sessionKey').value,
+                    display_field: document.getElementById('displayField').value
+                },
                 api: {
                     auth_enabled: document.getElementById('apiAuthEnabled').checked,
                     auth_token: document.getElementById('apiAuthToken').value
@@ -1561,7 +1583,6 @@ async function viewTrace(taskId) {
 
         // 第一行：身份 + 体积
         let line1 = '<strong>Task ID:</strong> <code>' + escHtml(t.task_id) + '</code>'
-            + ' &nbsp;|&nbsp; <strong>Link ID:</strong> <code>' + escHtml(t.linkid || '-') + '</code>'
             + ' &nbsp;|&nbsp; <strong>大小:</strong> ' + fmtSize(_traceRaw ? new Blob([_traceRaw]).size : 0)
             + ' &nbsp;|&nbsp; <strong>消息总数:</strong> ' + msgCount;
 
@@ -1648,7 +1669,6 @@ function buildTraceMd(t, messages, totalTokens) {
     lines.push('# sdk_trace 消息流');
     lines.push('');
     lines.push('- Task ID: `' + t.task_id + '`');
-    lines.push('- Link ID: `' + (t.linkid || '-') + '`');
     lines.push('- Session ID: `' + (t.session_id || '-') + '`');
     lines.push('- 访问路径: `' + (t.path || '-') + '`');
     lines.push('- 消息总数: ' + messages.length);
@@ -1908,28 +1928,25 @@ async function deleteUser(username) {
 // ==== 任务审查 ====
 function closeAuditDetail() {
     _auditDetailData = null;
-    _linkTimelineData = null;
     document.getElementById('auditDetailModal').classList.remove('show');
-    // 恢复默认标题与导出按钮
+    // 恢复默认标题
     document.querySelector('#auditDetailModal h3 span').innerHTML = '<i class="fas fa-history"></i> 任务执行时间线';
-    document.getElementById('linkTimelineExportMdBtn').style.display = 'none';
 }
 
 const AUDIT_PAGE_SIZE = 10;
 let _auditPage = 1;
 let _auditTotal = 0;
 let _auditMode = 0;  // 0=最近, 1=搜索
+let _auditDisplayField = '';
 
 async function loadAudit(mode, page = 1) {
     _auditMode = mode;
     let url = API + '/audit?page=' + page + '&page_size=' + AUDIT_PAGE_SIZE;
     if (mode === 1) {
         const taskId = document.getElementById('auditTaskId').value.trim();
-        const linkId = document.getElementById('auditLinkId').value.trim();
-        if (!taskId && !linkId) { toast('请输入 Task ID 或 Link ID', 'error'); return; }
+        if (!taskId) { toast('请输入 Task ID', 'error'); return; }
         const params = new URLSearchParams();
         if (taskId) params.set('task_id', taskId);
-        if (linkId) params.set('linkid', linkId);
         params.set('page', page);
         params.set('page_size', AUDIT_PAGE_SIZE);
         url = API + '/audit?' + params.toString();
@@ -1942,16 +1959,27 @@ async function loadAudit(mode, page = 1) {
         const data = json.data || {};
         const list = Array.isArray(data.items) ? data.items : [];
         _auditTotal = data.total || 0;
+        _auditDisplayField = data.display_field || '';
         renderAuditPage(list);
     } catch (err) { toast('查询失败: ' + err.message, 'error'); }
+}
+
+function renderAuditHeader() {
+    const thead = document.getElementById('auditThead');
+    const showTitle = !!_auditDisplayField;
+    const titleTh = showTitle ? '<th class="col-title">标题</th>' : '';
+    thead.innerHTML = '<tr><th class="col-seq">序号</th>' + titleTh + '<th>访问路径</th><th>状态</th><th class="col-date">创建时间</th><th class="col-action">时间线</th></tr>';
+    return showTitle;
 }
 
 function renderAuditPage(list) {
     const total = _auditTotal;
     const totalPages = Math.max(1, Math.ceil(total / AUDIT_PAGE_SIZE));
     const tbody = document.getElementById('auditTbody');
+    const showTitle = renderAuditHeader();
+    const colCount = showTitle ? 7 : 6;
     if (total === 0) {
-        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#999;padding:24px;">暂无记录</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="' + colCount + '" style="text-align:center;color:#999;padding:24px;">暂无记录</td></tr>';
         document.getElementById('auditPager').innerHTML = '';
         return;
     }
@@ -1962,20 +1990,20 @@ function renderAuditPage(list) {
         const taskId = escHtml(t.task_id);
         const title = t.title || '-';
         const titleDisplay = title.length > 20 ? escHtml(title.substring(0, 20)) + '...' : escHtml(title);
+        const titleCell = showTitle
+            ? `<td class="col-title"><span title="${escHtml(title)}" onclick="toggleRowDetail('${rid}')" style="cursor:pointer;color:#4b6cb7;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:4px;">${titleDisplay}</span></td>`
+            : '';
         return `<tr class="main-row">
             <td class="col-seq">${no}</td>
-            <td class="col-title"><span title="${escHtml(title)}" onclick="toggleRowDetail('${rid}')" style="cursor:pointer;color:#4b6cb7;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:4px;">${titleDisplay}</span></td>
+            ${titleCell}
             <td title="${escHtml(ifacePathTip(t.path))}">${escHtml(t.path || '-')}</td>
-            <td><code style="font-size:0.78rem;">${escHtml((t.linkid || '-').substring(0,8))}...</code></td>
             <td>${statusText(t.status)}</td>
             <td class="col-date">${fmtTs(t.created_at)}</td>
             <td class="col-action"><button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="viewAuditDetail('${taskId}')" title="时间线"><i class="fas fa-history"></i></button></td>
         </tr>
         <tr class="row-detail" id="${rid}" style="display:none;">
-            <td colspan="9" style="padding:4px 12px 8px;font-size:0.82rem;color:#555;user-select:text;">
+            <td colspan="${colCount}" style="padding:4px 12px 8px;font-size:0.82rem;color:#555;user-select:text;">
                 <span class="audit-info-label">Task ID:</span> <code style="font-size:0.82rem;">${taskId}</code>
-                &nbsp;&nbsp;&nbsp;
-                <span class="audit-info-label">Link ID:</span> <code style="font-size:0.82rem;">${escHtml(t.linkid || '-')}</code>
             </td>
         </tr>`;
     }).join('');
@@ -2026,27 +2054,25 @@ function renderSessionsPage(list) {
     const start = (_sessionsPage - 1) * SESSIONS_PAGE_SIZE;
     tbody.innerHTML = list.map((s, i) => {
         const sid = s.session_id || '';
-        const linkid = s.linkid || '';
         const rowId = 'sess-row-' + i;
         const expandId = 'sess-exp-' + i;
         const isActive = s.status === 'active';
         // 已关闭会话：续聊 / 删除按钮置灰禁用；时间线按钮仍可查看历史记录
         const chatBtn = isActive
-            ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="event.stopPropagation();openChat('${escHtml(sid)}', '${escHtml(linkid)}')" title="进入会话续聊" style="margin-right:4px;"><i class="fas fa-comment-dots"></i></button>`
+            ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="event.stopPropagation();openChat('${escHtml(sid)}')" title="进入会话续聊" style="margin-right:4px;"><i class="fas fa-comment-dots"></i></button>`
             : `<button class="cfg-btn-sm cfg-btn-icon" disabled title="会话已关闭，无法续聊" style="margin-right:4px;"><i class="fas fa-comment-dots"></i></button>`;
         const delBtn = isActive
-            ? `<button class="cfg-btn-danger-sm" onclick="event.stopPropagation();deleteSession('${escHtml(sid)}', '${escHtml(linkid)}')" title="删除会话"><i class="fas fa-trash-alt"></i></button>`
+            ? `<button class="cfg-btn-danger-sm" onclick="event.stopPropagation();deleteSession('${escHtml(sid)}')" title="删除会话"><i class="fas fa-trash-alt"></i></button>`
             : `<button class="cfg-btn-danger-sm" disabled title="会话已关闭" style="opacity:0.45;cursor:not-allowed;"><i class="fas fa-trash-alt"></i></button>`;
-        const filesBtn = `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="event.stopPropagation();openSessionFiles('${escHtml(sid)}', '${escHtml(linkid)}')" title="浏览工作目录文件" style="margin-right:4px;"><i class="fas fa-folder-open"></i></button>`;
+        const filesBtn = `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="event.stopPropagation();openSessionFiles('${escHtml(sid)}')" title="浏览工作目录文件" style="margin-right:4px;"><i class="fas fa-folder-open"></i></button>`;
         return `<tr id="${rowId}" style="cursor:pointer;" onclick="toggleSessionExpand('${rowId}', '${expandId}')">
             <td class="col-seq">${start + i + 1}</td>
-            <td><span style="font-family:monospace;font-size:0.82rem;">${escHtml(linkid)}</span></td>
+            <td><span style="font-family:monospace;font-size:0.82rem;">${escHtml(sid)}</span></td>
             <td>${isActive ? '<span class="badge badge-processing">活跃</span>' : '<span class="badge badge-cancelled">关闭</span>'}</td>
             <td class="col-date">${fmtTs(s.created_at)}</td>
             <td class="col-date">${fmtTs(s.updated_at)}</td>
-            <td class="col-action" style="width:160px;">
+            <td class="col-action" style="width:140px;">
                 ${filesBtn}
-                <button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="event.stopPropagation();viewLinkTimeline('${escHtml(linkid)}')" title="处理时间线" style="margin-right:4px;"><i class="fas fa-history"></i></button>
                 ${chatBtn}
                 ${delBtn}
             </td>
@@ -2069,12 +2095,10 @@ function toggleSessionExpand(rowId, expandId) {
 
 // 会话工作目录文件浏览
 let _sessionFilesSessionId = '';
-let _sessionFilesLinkid = '';
 
-async function openSessionFiles(sessionId, linkid) {
+async function openSessionFiles(sessionId) {
     _sessionFilesSessionId = sessionId;
-    _sessionFilesLinkid = linkid;
-    document.getElementById('sessionFilesTitle').innerHTML = '<i class="fas fa-folder-open"></i> 工作目录文件 <span style="font-weight:normal;font-size:0.82rem;color:#888;">(' + escHtml(linkid || '-') + ')</span>';
+    document.getElementById('sessionFilesTitle').innerHTML = '<i class="fas fa-folder-open"></i> 工作目录文件';
     document.getElementById('sessionFilesMeta').textContent = '';
     document.getElementById('sessionFilesList').innerHTML = '<div style="padding:24px;text-align:center;color:#999;">加载中...</div>';
     document.getElementById('sessionFilesModal').classList.add('show');
@@ -2189,7 +2213,6 @@ function formatFileSize(bytes) {
 function closeSessionFiles() {
     document.getElementById('sessionFilesModal').classList.remove('show');
     _sessionFilesSessionId = '';
-    _sessionFilesLinkid = '';
 }
 
 async function previewSessionFile(relPath) {
@@ -2220,77 +2243,9 @@ function downloadSessionFile(relPath) {
     window.location.href = API + '/sessions/' + encodeURIComponent(_sessionFilesSessionId) + '/file-download?path=' + encodeURIComponent(relPath);
 }
 
-// 会话处理时间线（按 linkid 聚合）
-let _linkTimelineData = null;
 
-async function viewLinkTimeline(linkid) {
-    if (!linkid) return toast('无 LinkID', 'error');
-    try {
-        const res = await fetch(API + '/audit/link/' + encodeURIComponent(linkid) + '/timeline?format=json', { cache: 'no-store' });
-        const json = await res.json();
-        if (json.code !== 0) return toast(json.message || '加载失败', 'error');
-        _linkTimelineData = json.data;
-        document.getElementById('auditDetailContent').innerHTML = linkTimelineHtml(json.data);
-        document.getElementById('auditDetailModal').classList.add('show');
-        // 切换弹窗标题，并显示 MD 导出按钮
-        document.querySelector('#auditDetailModal h3 span').innerHTML = '<i class="fas fa-history"></i> 会话处理时间线';
-        document.getElementById('linkTimelineExportMdBtn').style.display = '';
-    } catch (err) {
-        toast('加载时间线失败: ' + err.message, 'error');
-    }
-}
-
-function linkTimelineHtml(data) {
-    const linkid = data.linkid || '-';
-    const tasks = data.tasks || [];
-    let html = '<div class="audit-info-bar" style="flex-shrink:0;">' +
-        '<div class="audit-info-row"><span class="audit-info-label">Link ID:</span> <span class="audit-info-title">' + escHtml(linkid) + '</span></div>' +
-        '<div class="audit-info-row"><span class="audit-info-label">处理次数:</span> ' + tasks.length + '</div>' +
-        '</div>';
-    html += '<div class="audit-timeline-scroll" style="flex:1;min-height:0;">';
-    tasks.forEach((t, ti) => {
-        // 从 events 中提取 Agent 输出详情（buildOutputOnlyEvents 只返回这一条）
-        const outputEv = (t.events || []).find(e => e.type === 'output');
-        const hasOutput = outputEv && outputEv.detail;
-        html += '<div class="audit-task-group" style="border:1px solid #e0e3e8;border-radius:10px;margin-bottom:16px;overflow:hidden;">';
-        html += '<div class="audit-task-group-head link-timeline-head" style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 16px;background:#fafbfc;border-bottom:1px solid #edf2f7;font-size:0.85rem;' + (hasOutput ? 'cursor:pointer;' : '') + '"' + (hasOutput ? ' onclick="toggleTimelineDetail(this)"' : '') + '>' +
-            '<strong><i class="fas fa-arrow-right" style="color:#4b6cb7;"></i> ' + (ti + 1) + '.</strong>' +
-            '<span style="font-family:monospace;font-size:0.78rem;color:#888;">' + escHtml(fmtTs(t.finished_at)) + '</span>' +
-            '<span>' + escHtml(statusText(t.status)) + '</span>' +
-            '<span style="font-family:monospace;font-size:0.78rem;color:#888;">Task ID: ' + escHtml(t.task_id) + '</span>' +
-            (hasOutput ? '<i class="fas fa-chevron-right timeline-toggle" style="margin-left:auto;color:#999;font-size:0.75rem;"></i>' : '') +
-            '</div>';
-        if (hasOutput) {
-            html += '<pre class="timeline-detail term-box" style="display:none;margin:12px 16px;padding:10px 12px;background:#2d2d2d;color:#f8f8f2;border-radius:6px;font-size:0.8rem;font-family:\'SF Mono\',\'Consolas\',monospace;white-space:pre-wrap;word-break:break-all;">' + escHtml(outputEv.detail) + '</pre>';
-        }
-        html += '</div>';
-    });
-    html += '</div>';
-    return html;
-}
-
-function exportLinkTimeline(fmt) {
-    const data = _linkTimelineData;
-    if (!data) return toast('无数据', 'error');
-    const linkid = data.linkid || 'export';
-    const f = fmt || 'html';
-    fetch(API + '/audit/link/' + encodeURIComponent(linkid) + '/timeline?format=' + f, { cache: 'no-store' })
-        .then(r => r.text())
-        .then(content => {
-            const mime = f === 'md' ? 'text/markdown;charset=utf-8' : 'text/html;charset=utf-8';
-            const blob = new Blob([content], { type: mime });
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = linkid + '_timeline.' + (f === 'md' ? 'md' : 'html');
-            a.click();
-            URL.revokeObjectURL(a.href);
-            toast('已导出');
-        })
-        .catch(err => toast('导出失败: ' + err.message));
-}
-
-async function deleteSession(sessionId, linkid) {
-    if (!confirm('删除会话 ' + sessionId.substring(0, 12) + '... ?\n\n将同时清理该公文 (' + (linkid || '-') + ') 的 SDK 工作目录，包含上下文快照。')) return;
+async function deleteSession(sessionId) {
+    if (!confirm('删除会话 ' + sessionId.substring(0, 12) + '... ?\n\n将同时清理该会话的 SDK 工作目录，包含上下文快照。')) return;
     try {
         const r = await fetch('/admin/sessions/' + encodeURIComponent(sessionId), { method: 'DELETE' });
         const j = await r.json();
@@ -2323,12 +2278,12 @@ function chatSet(html) {
     term.scrollTop = term.scrollHeight;
 }
 
-async function openChat(sessionId, linkid) {
-    console.log('[openChat] sessionId:', sessionId, 'linkid:', linkid);
+async function openChat(sessionId) {
+    console.log('[openChat] sessionId:', sessionId);
     _chatSessionId = sessionId;
     _chatCount = 0;
     document.getElementById('chatModalTitle').innerHTML = '<i class="fas fa-terminal"></i> 会话终端';
-    document.getElementById('chatStatus').textContent = linkid || '-';
+    document.getElementById('chatStatus').textContent = sessionId || '-';
     document.getElementById('chatInput').value = '';
     document.getElementById('chatModal').classList.add('show');
     document.getElementById('chatInput').focus();
@@ -2768,25 +2723,25 @@ async function viewAuditDetail(taskId) {
         const t = json.data;
         if (!t) return toast('未找到', 'error');
         _auditDetailData = t;
-        _linkTimelineData = null;
         document.getElementById('auditDetailContent').innerHTML = auditTimelineHtml(t);
         document.getElementById('auditDetailModal').classList.add('show');
         document.querySelector('#auditDetailModal h3 span').innerHTML = '<i class="fas fa-history"></i> 任务执行时间线';
-        document.getElementById('linkTimelineExportMdBtn').style.display = 'none';
     } catch (err) { toast('加载详情失败: ' + err.message, 'error'); }
 }
 
 function auditTimelineHtml(t) {
     const events = buildAuditEvents(t);
-    const title = t.title || '-';
     const startStr = fmtTs(t.created_at);
     const endStr = t.finished_at ? fmtTs(t.finished_at) : '处理中';
+    const titleRow = (t.title && t.title !== '-')
+        ? '<div class="audit-info-row"><span class="audit-info-label">标题:</span> <span class="audit-info-title">' + escHtml(t.title) + '</span></div>'
+        : '';
     // 顶部信息条（固定不随滚动）
     let html = '<div class="audit-info-bar" style="flex-shrink:0;">' +
-        '<div class="audit-info-row"><span class="audit-info-label">标题:</span> <span class="audit-info-title">' + escHtml(title) + '</span></div>' +
+        titleRow +
         '<div class="audit-info-row"><span class="audit-info-label">执行周期:</span> ' + escHtml(startStr) + ' ~ ' + escHtml(endStr) + '</div>' +
         '<div class="audit-info-row"><span class="audit-info-label">执行节点:</span> ' + escHtml(t.runner_name || '本机') + '</div>' +
-        '<div class="audit-info-row"><span class="audit-info-label">Task ID:</span> ' + escHtml(t.task_id) + ' <span class="audit-info-label" style="margin-left:16px;">Link ID:</span> ' + escHtml(t.linkid || '-') + '</div>' +
+        '<div class="audit-info-row"><span class="audit-info-label">Task ID:</span> ' + escHtml(t.task_id) + '</div>' +
         '</div>';
     // 时间线 — 可滚动
     html += '<div class="audit-timeline-scroll" style="flex:1;min-height:0;">';
@@ -2933,13 +2888,9 @@ function extractCallbackPayload(cmd) {
 }
 
 function exportAuditMd() {
-    // 会话处理时间线模式：复用 exportLinkTimeline 导出 HTML
-    if (_linkTimelineData) {
-        return exportLinkTimeline('html');
-    }
     const t = _auditDetailData;
     if (!t) return toast('无数据', 'error');
-    const linkid = t.linkid || t.task_id?.substring(0, 8) || 'export';
+    const filename = t.task_id || 'export';
 
     // 直接请求后端渲染的 HTML 页面，保持与 API 一致
     fetch('/api/v1/task/log/' + encodeURIComponent(t.task_id) + '?format=html')
@@ -2948,7 +2899,7 @@ function exportAuditMd() {
             const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
-            a.download = linkid + '.html';
+            a.download = filename + '.html';
             a.click();
             URL.revokeObjectURL(a.href);
             toast('已导出');

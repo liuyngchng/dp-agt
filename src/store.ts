@@ -45,7 +45,6 @@ export function initStore(dataDir: string): Database.Database {
 
     CREATE TABLE IF NOT EXISTS task_logs (
       task_id       TEXT PRIMARY KEY,
-      linkid        TEXT,
       session_id    TEXT,
       path          TEXT,
       interface_id  TEXT,
@@ -67,7 +66,7 @@ export function initStore(dataDir: string): Database.Database {
 
     CREATE TABLE IF NOT EXISTS sessions (
       session_id  TEXT PRIMARY KEY,
-      linkid      TEXT NOT NULL,
+      session_key TEXT,
       status      TEXT NOT NULL DEFAULT 'active',
       resume_count INTEGER NOT NULL DEFAULT 0,
       runner_id   TEXT,
@@ -174,44 +173,12 @@ export function initStore(dataDir: string): Database.Database {
   try { db.exec(`ALTER TABLE task_logs ADD COLUMN runner_id TEXT`); } catch { /* */ }
   try { db.exec(`ALTER TABLE sessions ADD COLUMN resume_count INTEGER NOT NULL DEFAULT 0`); } catch { /* */ }
 
-  // 迁移：旧 sessions 表 linkid 带 UNIQUE 约束（sqlite_autoindex），只允许同一 linkid 存一行，
-  // 无法保留「已 close 的旧会话」供 retention 后续 deleteSession 回收。这里在保留数据的前提下
-  // 重建表去掉该约束，改用下方「每 linkid 仅一条 active」的部分唯一索引保证互斥。
-  try {
-    const autoIndex = db.prepare(
-      `SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'sessions' AND name LIKE 'sqlite_autoindex_sessions%'`
-    ).get() as { name: string } | undefined;
-    if (autoIndex) {
-      const migrate = db.transaction(() => {
-        db.exec(`
-          CREATE TABLE sessions_new (
-            session_id  TEXT PRIMARY KEY,
-            linkid      TEXT NOT NULL,
-            status      TEXT NOT NULL DEFAULT 'active',
-            resume_count INTEGER NOT NULL DEFAULT 0,
-            runner_id   TEXT,
-            created_at  TEXT,
-            updated_at  TEXT,
-            created_ts  INTEGER,
-            updated_ts  INTEGER
-          );
-          INSERT INTO sessions_new (session_id, linkid, status, resume_count, runner_id, created_at, updated_at, created_ts, updated_ts)
-            SELECT session_id, linkid, status, resume_count, runner_id, created_at, updated_at, created_ts, updated_ts FROM sessions;
-          DROP TABLE sessions;
-          ALTER TABLE sessions_new RENAME TO sessions;
-        `);
-      });
-      migrate();
-    }
-  } catch { /* 重建失败不阻塞启动，仅回退为原行为 */ }
-
   // ── 性能索引 ──
   try { db.exec(`CREATE INDEX IF NOT EXISTS idx_task_logs_created_ts ON task_logs(created_ts DESC)`); } catch { /* */ }
-  try { db.exec(`CREATE INDEX IF NOT EXISTS idx_task_logs_linkid_created_ts ON task_logs(linkid, created_ts DESC)`); } catch { /* */ }
   try { db.exec(`CREATE INDEX IF NOT EXISTS idx_task_logs_created_ts_task_id ON task_logs(created_ts, task_id)`); } catch { /* */ }
   try { db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_updated_ts ON sessions(updated_ts DESC)`); } catch { /* */ }
-  // 同一 linkid 至多一条 active 会话（closed 的旧会话可共存，供 retention 回收）
-  try { db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_active_linkid ON sessions(linkid) WHERE status = 'active'`); } catch { /* */ }
+  // 同一 session_key 至多一条 active 会话（NULL 不参与互斥，表示不复用、每次新建）
+  try { db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_active_key ON sessions(session_key) WHERE status = 'active' AND session_key IS NOT NULL`); } catch { /* */ }
 
   backfillTsColumns(db);
   seedDefaults(db);
@@ -443,7 +410,7 @@ export const interfacesStore = {
 // ═══════════════════════════════════════════════════════════════════
 
 // 列表查询专用列：不包含 sdk_output / prompt / request_body 等大字段（sdk_trace 已独立存储）
-const TASK_LOG_LIGHT_COLS = `task_id, linkid, session_id, path, interface_id, status, request_body, request_response, error_message, runner_id, created_at, started_at, finished_at, created_ts, finished_ts, started_ts`;
+const TASK_LOG_LIGHT_COLS = `task_id, session_id, path, interface_id, status, request_body, request_response, error_message, runner_id, created_at, started_at, finished_at, created_ts, finished_ts, started_ts`;
 // 单条详情用列：全量（timeline 需通过 sdkTracesStore 单独取 sdk_trace）
 const TASK_LOG_FULL_COLS = `*`;
 
@@ -451,8 +418,8 @@ export const taskLogsStore = {
   create(log: TaskLog): void {
     db.prepare(
       `INSERT INTO task_logs
-       (task_id, linkid, session_id, path, interface_id, status, request_body, request_response, prompt, sdk_output, error_message, created_at, started_at, finished_at, created_ts, finished_ts)
-       VALUES (@task_id, @linkid, @session_id, @path, @interface_id, @status, @request_body, @request_response, @prompt, @sdk_output, @error_message, @created_at, @started_at, @finished_at, @created_ts, @finished_ts)`
+       (task_id, session_id, path, interface_id, status, request_body, request_response, prompt, sdk_output, error_message, created_at, started_at, finished_at, created_ts, finished_ts)
+       VALUES (@task_id, @session_id, @path, @interface_id, @status, @request_body, @request_response, @prompt, @sdk_output, @error_message, @created_at, @started_at, @finished_at, @created_ts, @finished_ts)`
     ).run(log);
   },
   updateStatus(taskId: string, status: TaskStatus): void {
@@ -477,23 +444,12 @@ export const taskLogsStore = {
   get(taskId: string): TaskLog | undefined {
     return db.prepare(`SELECT ${TASK_LOG_FULL_COLS} FROM task_logs WHERE task_id = ?`).get(taskId) as TaskLog | undefined;
   },
-  getLatestByLinkid(linkid: string): TaskLog | undefined {
-    return db.prepare(
-      `SELECT ${TASK_LOG_FULL_COLS} FROM task_logs WHERE linkid = ? ORDER BY created_ts DESC LIMIT 1`
-    ).get(linkid) as TaskLog | undefined;
-  },
   // ── 轻量精确查询（数据管理用） ──
   /** 按 task_id 精确查询（limit 1，不含大字段） */
   getLightByTaskId(taskId: string): TaskLog | undefined {
     return db.prepare(
       `SELECT ${TASK_LOG_LIGHT_COLS} FROM task_logs WHERE task_id = ? LIMIT 1`
     ).get(taskId) as TaskLog | undefined;
-  },
-  /** 按 linkid 精确查询列表（limit 50，不含大字段；同一 linkid 可有多轮任务） */
-  listLightByLinkid(linkid: string, limit = 50): TaskLog[] {
-    return db.prepare(
-      `SELECT ${TASK_LOG_LIGHT_COLS} FROM task_logs WHERE linkid = ? ORDER BY created_ts DESC LIMIT ?`
-    ).all(linkid, limit) as TaskLog[];
   },
   // ── 列表分页（轻量列） ──
   listPaged(offset: number, limit: number): { items: TaskLog[]; total: number } {
@@ -520,27 +476,6 @@ export const taskLogsStore = {
     return db.prepare(
       `SELECT ${TASK_LOG_LIGHT_COLS} FROM task_logs WHERE status IN ('pending', 'processing') ORDER BY created_ts ASC`
     ).all() as TaskLog[];
-  },
-  hasActiveByLinkid(linkid: string): boolean {
-    const row = db.prepare(
-      `SELECT 1 AS c FROM task_logs WHERE linkid = ? AND status IN ('pending', 'processing') LIMIT 1`
-    ).get(linkid);
-    return !!row;
-  },
-  cancelByLinkid(linkid: string): number {
-    const now = nowReadable();
-    const ts = nowTs();
-    return db.prepare(
-      `UPDATE task_logs
-       SET status = 'cancelled', finished_at = ?, finished_ts = ?
-       WHERE linkid = ? AND status IN ('pending', 'processing')`
-    ).run(now, ts, linkid).changes;
-  },
-  // ── 按 linkid 列表（全量列，timeline 需要 sdk_output/prompt） ──
-  listByLinkid(linkid: string, limit = 50): TaskLog[] {
-    return db.prepare(
-      `SELECT ${TASK_LOG_FULL_COLS} FROM task_logs WHERE linkid = ? ORDER BY finished_ts DESC LIMIT ?`
-    ).all(linkid, limit) as TaskLog[];
   },
   deleteExpired(retentionDays: number): number {
     const cutoffMs = nowTs() - retentionDays * 24 * 3600 * 1000;
@@ -649,7 +584,7 @@ export const exportJobsStore = {
 };
 
 export const sessionsStore = {
-  upsert(sessionId: string, linkid: string, runnerId?: string): Session {
+  upsert(sessionId: string, sessionKey: string | null, runnerId?: string): Session {
     const now = nowReadable();
     const ts = nowTs();
     const existing = this.get(sessionId);
@@ -663,32 +598,34 @@ export const sessionsStore = {
     }
 
     // 新 session（或把已 close 的旧 session 重新激活为全新会话）：
-    // 先关闭该 linkid 下仍 active 的旧会话，让其进入 retention 回收队列，再写新行。
+    // 先关闭该 session_key 下仍 active 的旧会话，让其进入 retention 回收队列，再写新行。
+    if (sessionKey !== null) {
+      db.prepare(
+        `UPDATE sessions SET status = 'closed', updated_at = ?, updated_ts = ? WHERE session_key = ? AND status = 'active'`
+      ).run(now, ts, sessionKey);
+    }
     db.prepare(
-      `UPDATE sessions SET status = 'closed', updated_at = ?, updated_ts = ? WHERE linkid = ? AND status = 'active'`
-    ).run(now, ts, linkid);
-    db.prepare(
-      `INSERT INTO sessions (session_id, linkid, status, resume_count, runner_id, created_at, updated_at, created_ts, updated_ts)
+      `INSERT INTO sessions (session_id, session_key, status, resume_count, runner_id, created_at, updated_at, created_ts, updated_ts)
        VALUES (?, ?, 'active', 0, ?, ?, ?, ?, ?)
        ON CONFLICT(session_id) DO UPDATE SET
          status = 'active',
          resume_count = 0,
-         linkid = excluded.linkid,
+         session_key = excluded.session_key,
          runner_id = COALESCE(excluded.runner_id, sessions.runner_id),
          created_at = excluded.created_at,
          created_ts = excluded.created_ts,
          updated_at = excluded.updated_at,
          updated_ts = excluded.updated_ts`
-    ).run(sessionId, linkid, runnerId ?? null, now, now, ts, ts);
+    ).run(sessionId, sessionKey, runnerId ?? null, now, now, ts, ts);
     return this.get(sessionId)!;
   },
   get(sessionId: string): Session | undefined {
     return db.prepare('SELECT * FROM sessions WHERE session_id = ?').get(sessionId) as Session | undefined;
   },
-  getByLinkid(linkid: string): Session | undefined {
+  getBySessionKey(sessionKey: string): Session | undefined {
     return db.prepare(
-      'SELECT * FROM sessions WHERE linkid = ? AND status = ?'
-    ).get(linkid, 'active') as Session | undefined;
+      'SELECT * FROM sessions WHERE session_key = ? AND status = ?'
+    ).get(sessionKey, 'active') as Session | undefined;
   },
   listAll(): Session[] {
     return db.prepare('SELECT * FROM sessions ORDER BY updated_ts DESC').all() as Session[];

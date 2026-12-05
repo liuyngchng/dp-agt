@@ -47,6 +47,7 @@ export interface RunAgentInput {
   prompt: string;
   claudeMd: string | null;          // null = resume（不覆盖既有 CLAUDE.md）
   resumeSessionId?: string;
+  newSessionId?: string;            // 新建会话时由控制面预生成的稳定 ID（作为 workdir 名 + pinned session id）
   sdkOptions: RunSdkOptions;
   env: Record<string, string>;
 }
@@ -64,7 +65,6 @@ export interface RunAgentHooks {
  * 运行一次 Claude Agent SDK（纯执行，不读数据库、不读配置、不发 SSE）。
  */
 export async function runAgentCore(
-  linkid: string,
   taskId: string,
   input: RunAgentInput,
   abortSignal?: AbortSignal,
@@ -81,22 +81,22 @@ export async function runAgentCore(
     try {
       const info = await getSessionInfo(oldSessionId);
       if (!info) {
-        log.warn({ taskId, linkid, oldSessionId }, 'resume_session_gone_creating_new');
+        log.warn({ taskId, oldSessionId }, 'resume_session_gone_creating_new');
         effectiveResumeId = undefined;
         hooks.onResumeGone?.(oldSessionId);
       }
     } catch (err) {
-      log.warn({ taskId, linkid, oldSessionId, error: String(err) }, 'resume_session_check_error_creating_new');
+      log.warn({ taskId, oldSessionId, error: String(err) }, 'resume_session_check_error_creating_new');
       effectiveResumeId = undefined;
       hooks.onResumeGone?.(oldSessionId);
     }
   }
 
-  // 新建会话时固定一个我们生成的 session UUID 传给 SDK（options.sessionId）。
+  // 新建会话时优先使用控制面预生成的 UUID（保证 workdir 名、流式 session_id、磁盘文件 UUID 三者一致）。
   // SDK 在未指定 sessionId 时，流式消息里的 session_id 字段与磁盘上真正的
   // 会话文件 UUID 是两个不同的值；若不固定，存库/回放/resume 会拿到错误的 id，
   // 导致「会话记录」读不到历史、resume 也永远降级为新建。
-  const pinnedSessionId = effectiveResumeId ?? randomUUID();
+  const pinnedSessionId = effectiveResumeId ?? input.newSessionId ?? randomUUID();
 
   // CLAUDE.md 仅首次写入（resume 时不覆盖，因为 SDK snapshot 已固化 system prompt）。
   // 注意：resume-gone 降级为新建时 effectiveResumeId 已清空，此时依赖 claudeMd 非空
@@ -105,7 +105,7 @@ export async function runAgentCore(
     await writeFile(join(workDir, 'CLAUDE.md'), claudeMd, 'utf8');
   }
 
-  log.info({ taskId, linkid, resumeSessionId: effectiveResumeId || '(new)', pinnedSessionId, workDir }, 'sdk_run_start');
+  log.info({ taskId, resumeSessionId: effectiveResumeId || '(new)', pinnedSessionId, workDir }, 'sdk_run_start');
 
   const start = Date.now();
   let fullOutput = '';
@@ -169,7 +169,7 @@ export async function runAgentCore(
               if (cmd.includes('/tmp/callback_payload') || cmd.includes('callback')) {
                 const bid = typeof block.id === 'string' ? block.id as string : '';
                 if (bid) callbackToolIds.add(bid);
-                log.info({ taskId, linkid, command: cmd }, 'callback_request');
+                log.info({ taskId, command: cmd }, 'callback_request');
               }
             }
           }
@@ -184,7 +184,7 @@ export async function runAgentCore(
           for (const block of blocks as Array<Record<string, unknown>>) {
             const tuid = typeof block.tool_use_id === 'string' ? block.tool_use_id as string : '';
             if (block.type === 'tool_result' && tuid && callbackToolIds.has(tuid)) {
-              log.info({ taskId, linkid, callbackResponse: toolResultText(block.content) }, 'callback_response');
+              log.info({ taskId, callbackResponse: toolResultText(block.content) }, 'callback_response');
             }
           }
         }
@@ -193,14 +193,14 @@ export async function runAgentCore(
 
     const durationMs = Date.now() - start;
     const trace = JSON.stringify(traceMessages);
-    log.info({ taskId, linkid, sessionId: capturedSessionId, durationMs, outputLen: fullOutput.length, traceLen: trace.length }, 'sdk_run_complete');
+    log.info({ taskId, sessionId: capturedSessionId, durationMs, outputLen: fullOutput.length, traceLen: trace.length }, 'sdk_run_complete');
 
     return { success: true, rawOutput: fullOutput, trace, sessionId: capturedSessionId, durationMs, aborted: abortController.signal.aborted };
   } catch (err) {
     const durationMs = Date.now() - start;
     const message = err instanceof Error ? err.message : String(err);
     const trace = JSON.stringify(traceMessages);
-    log.error({ taskId, linkid, sessionId: capturedSessionId, durationMs, error: message, partialTraceLen: trace.length }, 'sdk_run_error');
+    log.error({ taskId, sessionId: capturedSessionId, durationMs, error: message, partialTraceLen: trace.length }, 'sdk_run_error');
 
     return { success: false, rawOutput: fullOutput, trace, sessionId: capturedSessionId, errorMessage: message, durationMs, aborted: abortController.signal.aborted };
   } finally {

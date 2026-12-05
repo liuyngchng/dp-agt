@@ -2,12 +2,12 @@
  * 异步任务队列
  *
  * 基于 Promise 的轻量内存队列，配合 SQLite 持久化状态。
- * - 按 linkid 串行化：同一公文的多次提交排队顺序执行，保证 session 不冲突。
- * - 不同 linkid 之间仍可并发（受 max_concurrent_tasks 限制）。
+ * - 会话分组（session_key）内串行：同分组任务排队顺序执行，保证 session 不冲突。
+ * - 不同分组之间、以及「无分组（不复用）」的任务，仍可并发（受 max_concurrent_tasks 限制）。
  */
 import { v4 as uuid } from 'uuid';
 import { getLogger } from '../logger.js';
-import { taskLogsStore, interfacesStore, sessionsStore, sdkTracesStore } from '../store.js';
+import { taskLogsStore, interfacesStore, sessionsStore, sdkTracesStore, configStore } from '../store.js';
 import { renderPrompt, loadPromptFromDisk } from './prompt-engine.js';
 import { runAgent, taskWorkDir, buildClaudeMd, buildEnv } from './sdk-runner.js';
 import { killTaskProcessTree } from './process-tree.js';
@@ -27,6 +27,8 @@ type WorkerItem = {
   path: string;
   iface: AgentInterface;
   body: ProcessRequest;
+  /** 会话分组键值（提取自请求体，依据 cfg.sys.session_key）；null = 不复用，每次新建 */
+  sessionKey: string | null;
   /** 入队即创建，覆盖「排队 → 链上等待 → 处理中」整个生命周期，供取消操作使用 */
   abortController: AbortController;
   /** 看门狗已强制终止该任务：收尾时写出一致的失败原因 */
@@ -35,14 +37,16 @@ type WorkerItem = {
   lastActivity: number;
   /** 任务被派发到的 runner id（远端模式；本地模式为 null） */
   runnerId?: string | null;
+  /** 本次任务使用的稳定 session_id（workdir 命名 / 看门狗定位子进程用） */
+  sessionId?: string;
 };
 
 let cfg: Config;
 let running = 0;
 const pending: WorkerItem[] = [];
 
-// ── per-linkid 串行化 ──
-const linkChains = new Map<string, Promise<void>>();
+// ── per-session_key 串行化（null 不串行，任务完全并发） ──
+const sessionChains = new Map<string, Promise<void>>();
 
 // ── 已出队、尚未结束的任务（链上等待 + 处理中）：task_id → WorkerItem ──
 const active = new Map<string, WorkerItem>();
@@ -51,9 +55,36 @@ function nowLocal(): string {
   return nowReadable();
 }
 
+// 从对象中按点号路径取值（与 prompt-engine 的 deepGet 语义一致）
+function deepGet(obj: Record<string, unknown>, path: string): unknown {
+  const parts = path.split('.');
+  let cur: unknown = obj;
+  for (const p of parts) {
+    if (cur === null || typeof cur !== 'object') return undefined;
+    cur = (cur as Record<string, unknown>)[p];
+  }
+  return cur;
+}
+
+/** 当前生效的会话分组字段：优先管理员在系统设置里保存的，其次 cfg/env */
+function currentSessionKeyPath(): string {
+  const stored = configStore.get('sys.session_key');
+  if (stored !== undefined) return stored;
+  return cfg.sys.session_key ?? '';
+}
+
+/** 按管理员配置的 session_key 字段从请求体提取分组键值；缺失/空 → null（不复用） */
+function extractSessionKey(body: Record<string, unknown>, keyPath: string): string | null {
+  if (!keyPath) return null;
+  const v = deepGet(body, keyPath);
+  if (v === undefined || v === null) return null;
+  const s = String(v).trim();
+  return s === '' ? null : s;
+}
+
 async function processItem(item: WorkerItem): Promise<void> {
   const { task_id, path: interfacePath, iface, body, abortController } = item;
-  const linkid = body.linkid;
+  const sessionKey = item.sessionKey;
   let timeoutFired = false;
   let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -65,13 +96,13 @@ async function processItem(item: WorkerItem): Promise<void> {
         error_message: '任务已被管理员取消',
         finished_at: nowLocal(),
       });
-      log.info({ task_id, linkid, path: interfacePath }, 'task_cancelled_before_start');
+      log.info({ task_id, sessionKey, path: interfacePath }, 'task_cancelled_before_start');
       return;
     }
 
     // 状态 → processing（started_ts 供看门狗判定「处理了多久」，用 created_ts 会误算排队时间；started_at 为人读时间）
     taskLogsStore.updateResult(task_id, { status: 'processing', started_ts: nowTs(), started_at: nowLocal() });
-    log.info({ task_id, linkid, path: interfacePath }, 'task_processing');
+    log.info({ task_id, sessionKey, path: interfacePath }, 'task_processing');
 
     // 从磁盘读取提示词模板（DB 的 prompt 列已废弃）
     const template = loadPromptFromDisk(interfacePath);
@@ -81,7 +112,7 @@ async function processItem(item: WorkerItem): Promise<void> {
         error_message: '提示词文件不存在: ' + interfacePath,
         finished_at: nowLocal(),
       });
-      log.error({ task_id, linkid, path: interfacePath }, 'prompt_file_missing');
+      log.error({ task_id, sessionKey, path: interfacePath }, 'prompt_file_missing');
       return;
     }
 
@@ -89,8 +120,8 @@ async function processItem(item: WorkerItem): Promise<void> {
     const rendered = renderPrompt(template, body as unknown as Record<string, unknown>, task_id);
     taskLogsStore.updateResult(task_id, { prompt: rendered });
 
-    // 查 sessions 表：同一 linkid 是否有已存在的 session
-    let existingSession = sessionsStore.getByLinkid(linkid);
+    // 查 sessions 表：同一 session_key 是否有已存在的会话
+    let existingSession = sessionKey !== null ? sessionsStore.getBySessionKey(sessionKey) : undefined;
     let resumeSessionId = existingSession?.session_id;
     let preferredRunnerId = existingSession?.runner_id; // session 亲和
 
@@ -107,7 +138,7 @@ async function processItem(item: WorkerItem): Promise<void> {
         sessionsStore.close(existingSession.session_id);
         log.info({
           task_id,
-          linkid,
+          sessionKey,
           sessionId: existingSession.session_id,
           resumeCount: existingSession.resume_count,
           maxResume: cfg.sys.session_max_resume,
@@ -118,9 +149,14 @@ async function processItem(item: WorkerItem): Promise<void> {
         preferredRunnerId = undefined;
       } else {
         sessionsStore.touch(existingSession.session_id);
-        log.info({ task_id, linkid, sessionId: existingSession.session_id }, 'session_resume');
+        log.info({ task_id, sessionKey, sessionId: existingSession.session_id }, 'session_resume');
       }
     }
+
+    // 确定本次任务的稳定 session_id：resume 复用旧 ID；新建则预生成 UUID（workdir 以它为名）。
+    const sessionId = resumeSessionId ?? uuid();
+    item.sessionId = sessionId;
+    taskLogsStore.updateResult(task_id, { session_id: sessionId });
 
     // ── 滑动超时（arm）│ 阈值 = cfg.llm.timeout_ms ──
     const hardTimeoutMs = cfg.llm.timeout_ms;
@@ -131,7 +167,7 @@ async function processItem(item: WorkerItem): Promise<void> {
       timeoutTimer = setTimeout(() => {
         if (!abortController.signal.aborted) {
           timeoutFired = true;
-          log.warn({ task_id, linkid, timeoutMs: hardTimeoutMs }, 'task_sdk_timeout_force_abort');
+          log.warn({ task_id, sessionKey, timeoutMs: hardTimeoutMs }, 'task_sdk_timeout_force_abort');
           abortController.abort();
         }
       }, hardTimeoutMs);
@@ -149,7 +185,7 @@ async function processItem(item: WorkerItem): Promise<void> {
 
     if (useRemote) {
       result = await dispatchToRunner(
-        linkid, task_id, rendered, cfg, existingSession, preferredRunnerId, item,
+        sessionId, sessionKey, task_id, rendered, cfg, existingSession, preferredRunnerId, item,
         (sid) => { capturedSessionId = sid; },
         abortController.signal,
         () => { item.lastActivity = nowTs(); armTimeout(); },
@@ -157,10 +193,10 @@ async function processItem(item: WorkerItem): Promise<void> {
       );
     } else {
       result = await runAgent(
-        linkid, task_id, rendered, cfg, resumeSessionId,
+        sessionId, task_id, rendered, cfg, resumeSessionId,
         (sid) => {
           capturedSessionId = sid;
-          sessionsStore.upsert(sid, linkid);
+          sessionsStore.upsert(sid, sessionKey);
           taskLogsStore.updateResult(task_id, { session_id: sid });
         },
         abortController.signal,
@@ -172,7 +208,7 @@ async function processItem(item: WorkerItem): Promise<void> {
 
     // 兜底：若 onSessionId 未触发（例如异常路径），任务结束后再写一次。
     if (result.sessionId && !wasAborted) {
-      sessionsStore.upsert(result.sessionId, linkid);
+      sessionsStore.upsert(result.sessionId, sessionKey);
     }
 
     // 被管理员手动停止：状态应记为 cancelled
@@ -185,7 +221,7 @@ async function processItem(item: WorkerItem): Promise<void> {
         finished_at: nowLocal(),
       });
       if (result.trace) sdkTracesStore.upsert(task_id, result.trace);
-      log.info({ task_id, linkid, status: 'cancelled' }, 'task_cancelled');
+      log.info({ task_id, sessionKey, status: 'cancelled' }, 'task_cancelled');
       return;
     }
 
@@ -199,7 +235,7 @@ async function processItem(item: WorkerItem): Promise<void> {
         finished_at: nowLocal(),
       });
       if (result.trace) sdkTracesStore.upsert(task_id, result.trace);
-      log.error({ task_id, linkid, timeoutMs: hardTimeoutMs }, 'task_sdk_timeout_failed');
+      log.error({ task_id, sessionKey, timeoutMs: hardTimeoutMs }, 'task_sdk_timeout_failed');
       return;
     }
 
@@ -215,7 +251,7 @@ async function processItem(item: WorkerItem): Promise<void> {
         finished_at: nowLocal(),
       });
       if (result.trace) sdkTracesStore.upsert(task_id, result.trace);
-      log.error({ task_id, linkid, error: errMsg }, 'task_failed');
+      log.error({ task_id, sessionKey, error: errMsg }, 'task_failed');
       return;
     }
 
@@ -227,7 +263,7 @@ async function processItem(item: WorkerItem): Promise<void> {
       finished_at: nowLocal(),
     });
     if (result.trace) sdkTracesStore.upsert(task_id, result.trace);
-    log.info({ task_id, linkid, status: 'completed' }, 'task_done');
+    log.info({ task_id, sessionKey, status: 'completed' }, 'task_done');
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     taskLogsStore.updateResult(task_id, {
@@ -237,7 +273,7 @@ async function processItem(item: WorkerItem): Promise<void> {
         : '任务执行异常: ' + msg,
       finished_at: nowLocal(),
     });
-    log.error({ task_id, linkid, path: interfacePath, error: msg }, 'task_unexpected_error');
+    log.error({ task_id, sessionKey, path: interfacePath, error: msg }, 'task_unexpected_error');
   } finally {
     if (timeoutTimer) clearTimeout(timeoutTimer);
   }
@@ -245,7 +281,8 @@ async function processItem(item: WorkerItem): Promise<void> {
 
 /** 把一次任务派发给远端 runner，解析 NDJSON 帧，收尾返回 SdkResult */
 function dispatchToRunner(
-  linkid: string,
+  sessionId: string,
+  sessionKey: string | null,
   taskId: string,
   renderedPrompt: string,
   cfg: Config,
@@ -273,7 +310,7 @@ function dispatchToRunner(
   return buildClaudeMdForDispatch(cfg).then((claudeMd) => {
     const runReq: RunRequest = {
       task_id: taskId,
-      linkid,
+      session_id: sessionId,
       mode: 'task',
       prompt: renderedPrompt,
       claude_md: claudeMd,
@@ -288,7 +325,7 @@ function dispatchToRunner(
       attemptDispatch(preferredRunnerId ?? undefined, true);
 
       function attemptDispatch(affinityRunnerId: string | undefined, allowRetry: boolean): void {
-        const runner = selectRunner(linkid, affinityRunnerId);
+        const runner = selectRunner(affinityRunnerId);
         if (!runner) {
           resolve({
             success: false, rawOutput: '', trace: '[]',
@@ -301,7 +338,7 @@ function dispatchToRunner(
         item.runnerId = runnerId;
         markDispatched(runnerId);
         taskLogsStore.updateResult(taskId, { runner_id: runnerId });
-        log.info({ taskId, linkid, runner: runner.name }, 'runner_dispatch_start');
+        log.info({ taskId, sessionKey, sessionId, runner: runner.name }, 'runner_dispatch_start');
 
         let capturedSid: string | undefined;
         let sessionReceived = false;
@@ -314,7 +351,7 @@ function dispatchToRunner(
                 sessionReceived = true;
                 capturedSid = frame.session_id;
                 onSessionId(capturedSid);
-                sessionsStore.upsert(capturedSid, linkid, runnerId);
+                sessionsStore.upsert(capturedSid, sessionKey, runnerId);
                 taskLogsStore.updateResult(taskId, { session_id: capturedSid });
                 break;
               }
@@ -351,7 +388,7 @@ function dispatchToRunner(
             if (resultReceived) return;
             markFinished(runnerId);
 
-            // 收到 session 帧 → 任务已开跑，不重试，避免同一 linkid 双跑
+            // 收到 session 帧 → 任务已开跑，不重试，避免同一 session 双跑
             if (sessionReceived) {
               resolve({
                 success: false, rawOutput: '', trace: '[]',
@@ -365,7 +402,7 @@ function dispatchToRunner(
 
             // 未收到 session 帧 → runner 没开始跑，可换一台重试一次
             if (allowRetry && !abortSignal.aborted) {
-              log.warn({ taskId, linkid, runner: runner.name, error: err?.message }, 'runner_dispatch_pre_session_failed_retry');
+              log.warn({ taskId, sessionKey, sessionId, runner: runner.name, error: err?.message }, 'runner_dispatch_pre_session_failed_retry');
               attemptDispatch(undefined, false);
               return;
             }
@@ -414,9 +451,10 @@ async function pump(): Promise<void> {
     running++;
     active.set(item.task_id, item);
 
-    // per-linkid 串行化：提交侧已保证同一 linkid 不会同时有多个活跃任务，
-    // 此链实际最多只有一个任务，但保留串行语义以防未来改动引入并发同 linkid。
-    const prev = linkChains.get(item.body.linkid) ?? Promise.resolve();
+    // per-session_key 串行化：同分组（session_key 相同）的任务排队顺序执行，保护 resume 不冲突；
+    // session_key 为 null 的任务完全并发，只受全局 max_concurrent 限制。
+    const chainKey = item.sessionKey ?? null;
+    const prev = chainKey ? (sessionChains.get(chainKey) ?? Promise.resolve()) : Promise.resolve();
     const next = prev
       .then(() => processItem(item))
       .catch(() => { /* processItem 内部已 catch，不抛到外层 */ })
@@ -424,15 +462,15 @@ async function pump(): Promise<void> {
         running--;
         active.delete(item.task_id);
         // 链头是自己时才清除
-        if (linkChains.get(item.body.linkid) === next) {
-          linkChains.delete(item.body.linkid);
+        if (chainKey && sessionChains.get(chainKey) === next) {
+          sessionChains.delete(chainKey);
         }
         // 队列中还有任务且有空位，继续消费
         if (pending.length > 0 && running < maxConcurrent) {
           pump().catch(() => {});
         }
       });
-    linkChains.set(item.body.linkid, next);
+    if (chainKey) sessionChains.set(chainKey, next);
   }
 }
 
@@ -477,18 +515,18 @@ function sweepStuckTasks(): void {
     if (item.lastActivity > cutoff) continue; // 近期有消息，任务健康
 
     const task_id = item.task_id;
-    const linkid = item.body.linkid;
-    const workDir = taskWorkDir(cfg, linkid);
-    log.warn({ task_id, linkid, timeoutMs, graceMs, workDir, lastActivity: item.lastActivity }, 'watchdog_task_stuck');
+    const sessionId = item.sessionId ?? '';
+    const workDir = sessionId ? taskWorkDir(cfg, sessionId) : '';
+    log.warn({ task_id, sessionId, timeoutMs, graceMs, workDir, lastActivity: item.lastActivity }, 'watchdog_task_stuck');
 
     // 先杀进程树：SDK 流随之结束 → processItem 正常收尾 → 并发槽位释放
-    const killed = killTaskProcessTree(workDir);
-    log.warn({ task_id, linkid, killed }, 'watchdog_killed_process_tree');
+    const killed = workDir ? killTaskProcessTree(workDir) : false;
+    log.warn({ task_id, sessionId, killed }, 'watchdog_killed_process_tree');
 
     // 标记内存中的任务，processItem 收尾时写出一致的失败原因
     item.watchdogKilled = true;
 
-    // 立即落库 failed，释放 linkid 锁；processItem 收尾时的再次写入为幂等覆盖
+    // 立即落库 failed；processItem 收尾时的再次写入为幂等覆盖
     taskLogsStore.updateResult(task_id, {
       status: 'failed' as TaskStatus,
       error_message: '执行超时（连续 ' + timeoutMs + 'ms 无输出），看门狗已强制终止',
@@ -526,7 +564,7 @@ function recoverOrphanedTasks(): void {
       try {
         body = JSON.parse(task.request_body);
       } catch {
-        // 请求体损坏：不能静默跳过，否则任务永远 pending、linkid 永久被占用
+        // 请求体损坏：不能静默跳过，否则任务永远 pending
         taskLogsStore.updateResult(task.task_id, {
           status: 'failed' as TaskStatus,
           error_message: '服务重启：任务请求体数据损坏，无法恢复',
@@ -542,6 +580,7 @@ function recoverOrphanedTasks(): void {
         path: task.path,
         iface,
         body,
+        sessionKey: extractSessionKey(body, currentSessionKeyPath()),
         abortController: new AbortController(),
         lastActivity: 0,
       });
@@ -568,7 +607,6 @@ export function enqueue(iface: AgentInterface, body: ProcessRequest): { task_id:
 
   const logEntry: TaskLog = {
     task_id: taskId,
-    linkid: body.linkid,
     session_id: null,
     path: iface.path,
     interface_id: iface.id,
@@ -593,6 +631,7 @@ export function enqueue(iface: AgentInterface, body: ProcessRequest): { task_id:
     path: iface.path,
     iface,
     body,
+    sessionKey: extractSessionKey(body, currentSessionKeyPath()),
     abortController: new AbortController(),
     lastActivity: 0,
   });
@@ -637,20 +676,42 @@ export function cancelTask(taskId: string): { cancelled: 'pending' | 'processing
 }
 
 /**
- * 取消某 linkid 下所有还在内存队列中的任务（pending / 链上等待 / 处理中）。
+ * 取消某 session 分组（session_key）下所有还在内存队列中的任务（pending / 链上等待 / 处理中）。
  * 管理员删除会话时使用：先中断队列中的任务，再删工作目录，
  * 避免任务在已删除的目录中继续执行，或结束后把 cancelled 状态覆盖掉。
  */
-export function cancelByLinkidInQueue(linkid: string): number {
+export function cancelBySessionKeyInQueue(sessionKey: string | null): number {
   let count = 0;
   for (const item of active.values()) {
-    if (item.body.linkid === linkid) {
+    if (item.sessionKey === sessionKey) {
       item.abortController.abort();
       count++;
     }
   }
   for (let i = pending.length - 1; i >= 0; i--) {
-    if (pending[i].body.linkid === linkid) {
+    if (pending[i].sessionKey === sessionKey) {
+      pending[i].abortController.abort();
+      pending.splice(i, 1);
+      count++;
+    }
+  }
+  return count;
+}
+
+/**
+ * 取消某 session_id 下所有还在内存队列中的任务（pending / 链上等待 / 处理中）。
+ * 用于按 session 粒度删除：session 已按 session_id 定位 workdir，需同时中断其任务。
+ */
+export function cancelBySessionIdInQueue(sessionId: string): number {
+  let count = 0;
+  for (const item of active.values()) {
+    if (item.sessionId === sessionId || taskLogsStore.get(item.task_id)?.session_id === sessionId) {
+      item.abortController.abort();
+      count++;
+    }
+  }
+  for (let i = pending.length - 1; i >= 0; i--) {
+    if (pending[i].sessionId === sessionId) {
       pending[i].abortController.abort();
       pending.splice(i, 1);
       count++;

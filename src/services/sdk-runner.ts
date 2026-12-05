@@ -68,9 +68,9 @@ async function loadAllPromptFiles(): Promise<Map<string, string>> {
   return files;
 }
 
-/** 任务工作目录：runtime/tasks/<sanitize(linkid)>/（按 linkid 唯一，供看门狗定位 SDK 子进程） */
-export function taskWorkDir(cfg: Config, linkid: string): string {
-  return join(cfg.sys.runtime_dir, 'tasks', sanitizeDirName(linkid));
+/** 任务工作目录：runtime/tasks/<session_id>/（以系统 session_id 命名，供看门狗定位 SDK 子进程） */
+export function taskWorkDir(cfg: Config, sessionId: string): string {
+  return join(cfg.sys.runtime_dir, 'tasks', sanitizeDirName(sessionId));
 }
 
 /** prompt_config key → DP_ 前缀环境变量名：点→下划线，全大写 */
@@ -209,7 +209,7 @@ export async function buildClaudeMd(dataDir?: string): Promise<string> {
  * 并把消息转发到 sse-bus。横向扩展模式下（runner.addresses 非空）不经过此函数。
  */
 export async function runAgent(
-  linkid: string,
+  sessionId: string,
   taskId: string,
   renderedPrompt: string,
   cfg: Config,
@@ -218,7 +218,7 @@ export async function runAgent(
   abortSignal?: AbortSignal,
   onActivity?: () => void,
 ): Promise<SdkResult> {
-  const workDir = taskWorkDir(cfg, linkid);
+  const workDir = taskWorkDir(cfg, sessionId);
   const sdkOptions: RunSdkOptions = {
     model: cfg.llm.model,
     max_turns: cfg.llm.max_turns,
@@ -230,13 +230,13 @@ export async function runAgent(
 
   let capturedSessionId: string | undefined;
   const result = await runAgentCore(
-    linkid,
     taskId,
     {
       workDir,
       prompt: renderedPrompt,
       claudeMd: await buildClaudeMd(cfg.sys.data_dir),
       resumeSessionId,
+      newSessionId: sessionId,
       sdkOptions,
       env: buildEnv(cfg) as Record<string, string>,
     },

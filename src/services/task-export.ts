@@ -17,7 +17,6 @@ const log = getLogger();
 
 export const TASK_LOG_EXPORT_COLS = [
   'task_id',
-  'linkid',
   'session_id',
   'path',
   'interface_id',
@@ -33,7 +32,6 @@ export const TASK_LOG_EXPORT_COLS = [
 
 export const TASK_LOG_EXPORT_COL_HEADERS: Record<string, string> = {
   task_id: '任务ID',
-  linkid: '关联ID',
   session_id: '会话ID',
   path: '访问路径',
   interface_id: '接口ID',
@@ -212,7 +210,6 @@ function serializeRow(t: TaskLog): string[] {
   return TASK_LOG_EXPORT_COLS.map((c) => {
     switch (c) {
       case 'task_id': return t.task_id ?? '';
-      case 'linkid': return t.linkid ?? '';
       case 'session_id': return t.session_id ?? '';
       case 'path': return t.path ?? '';
       case 'interface_id': return t.interface_id ?? '';

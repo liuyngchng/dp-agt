@@ -27,7 +27,6 @@ export type TaskStatus =
 // ============================================================
 export interface TaskLog {
   task_id: string;
-  linkid: string;
   session_id: string | null;   // 关联的 Claude Agent SDK session（resume 用）
   path: string;
   interface_id: string | null;
@@ -85,11 +84,11 @@ export interface ExportJob {
 }
 
 export interface Session {
-  session_id: string;
-  linkid: string;
+  session_id: string;            // 系统生成的会话 ID，同时作为工作目录名
+  session_key: string | null;    // 会话分组键值（管理员配置字段的取值）；null = 不复用，每次新建
   status: SessionStatus;
   resume_count: number;          // 已复用（resume）次数，达上限后新建会话
-  runner_id: string | null;   // 持有该 linkid session/workdir 的 runner
+  runner_id: string | null;   // 持有该 session/workdir 的 runner
   created_at: string;
   updated_at: string;
   created_ts: number | null;
@@ -104,15 +103,13 @@ export interface ApiResponse<T = unknown> {
   timestamp: string;
   message: string;
   task_id: string;
-  linkid: string;
   data: T;
 }
 
 // ============================================================
-// 请求体（最小约束）
+// 请求体（最小约束：仅要求可索引，业务字段由模板/session_key 动态引用）
 // ============================================================
 export interface ProcessRequest {
-  linkid: string;
   [key: string]: unknown;
 }
 
@@ -171,7 +168,7 @@ export interface RunSdkOptions {
 
 export interface RunRequest {
   task_id: string;
-  linkid: string;
+  session_id: string;            // 本次会话的稳定 ID（新建 = 新 UUID；resume = 旧 ID），同时作为工作目录名
   mode: 'task' | 'chat';
   prompt: string;
   claude_md: string | null;      // resume 时可为 null（不覆盖既有 CLAUDE.md）
