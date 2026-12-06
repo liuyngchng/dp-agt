@@ -1319,10 +1319,13 @@ async function loadSysConfig() {
             const apiEnabled = json.data.api && json.data.api.auth_enabled;
             const hasToken = json.data.api && json.data.api.has_token;
             document.getElementById('apiAuthEnabled').checked = apiEnabled || false;
-            // token 仅存哈希，不回传明文；已配置时显示占位提示，避免误清空
+            // token 回显：有加密副本时回显明文；仅有哈希的旧数据无法回显，显示占位提示
             const tokenInput = document.getElementById('apiAuthToken');
-            tokenInput.value = '';
-            tokenInput.placeholder = hasToken ? '已配置（留空保持不变）' : '设置认证 token';
+            const tokenValue = (json.data.api && json.data.api.auth_token) || '';
+            tokenInput.value = tokenValue;
+            tokenInput.placeholder = hasToken
+                ? (tokenValue ? '' : '已配置（历史数据不可回显，重新设置可覆盖）')
+                : '设置认证 token';
             document.getElementById('apiTokenRow').style.display = apiEnabled ? 'block' : 'none';
         }
     } catch (_) {}

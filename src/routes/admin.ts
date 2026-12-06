@@ -8,6 +8,7 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { v4 as uuidv4 } from 'uuid';
 import { createHash } from 'node:crypto';
+import { encryptValue, decryptValue } from '../crypto.js';
 import { getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk';
 import type { RunSdkOptions, RunRequest } from '../types.js';
 import { interfacesStore, taskLogsStore, configStore, usersStore, sessionsStore, hashPasswordSync, promptConfigStore, getDb, sdkTracesStore, exportJobsStore } from '../store.js';
@@ -59,6 +60,18 @@ function buildRunnerProxyTarget(addr: string, path: string): { protocol: 'http:'
     port: url.port ? Number(url.port) : (url.protocol === 'https:' ? 443 : 80),
     path: url.pathname + url.search,
   };
+}
+
+/** 解密对外 API 认证 token（仅管理员回显用）。旧数据无密文时返回 null。 */
+function decryptToken(): string | null {
+  const raw = configStore.get('api_auth_token_enc');
+  if (!raw) return null;
+  try {
+    const enc = JSON.parse(raw) as { enc: string; iv: string; tag: string };
+    return decryptValue(enc.enc, enc.iv, enc.tag);
+  } catch {
+    return null;
+  }
 }
 
 export function createAdminRouter(cfg: Config): Router {
@@ -968,15 +981,17 @@ export function createAdminRouter(cfg: Config): Router {
     const sessionKey = configStore.get('sys.session_key') ?? cfg.sys.session_key ?? '';
     const displayField = configStore.get('sys.display_field') ?? cfg.sys.display_field ?? '';
     const apiAuthEnabled = configStore.get('api_auth_enabled');
-    // token 已哈希存储，不再回传哈希值，仅告知是否已配置
+    // token 已哈希存储（用于校验），同时存 AES-GCM 密文（用于回显）；
+    // 回显仅对管理员可见，密文无法通过 secrets.key 之外的方式解密
     const apiAuthTokenSet = !!configStore.get('api_auth_token');
+    const apiAuthToken = decryptToken();
     res.json({
       code: 0,
       data: {
         sys: { name, session_key: sessionKey, display_field: displayField },
         api: {
           auth_enabled: apiAuthEnabled === '1',
-          auth_token: '', // 不回传 token/哈希
+          auth_token: apiAuthToken ?? '', // 明文回显（仅管理员）
           has_token: apiAuthTokenSet,
         },
       },
@@ -1006,9 +1021,12 @@ export function createAdminRouter(cfg: Config): Router {
         '对外 API 是否启用 X-Api-Key 认证'
       );
       if (typeof api.auth_token === 'string' && api.auth_token.trim()) {
-        // 仅存 SHA-256 哈希，不落明文
+        // 校验用：仅存 SHA-256 哈希，不落明文
         const hash = createHash('sha256').update(api.auth_token.trim(), 'utf8').digest('hex');
         configStore.set('api_auth_token', hash, '对外 API 认证 Token（SHA-256 哈希）');
+        // 回显用：AES-256-GCM 加密副本（密钥在 data/secrets.key）
+        const enc = encryptValue(api.auth_token.trim());
+        configStore.set('api_auth_token_enc', JSON.stringify(enc), '对外 API 认证 Token（AES-GCM 密文，用于回显）');
       }
     }
     const cu = getCurrentUser(req);
