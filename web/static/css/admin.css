@@ -875,6 +875,78 @@ th.col-seq { text-align: center; }
     justify-content: flex-end;
 }
 
+/* Markdown 渲染预览：浅色 GitHub 风格排版 */
+.md-render {
+    padding: 16px 20px;
+    background: #ffffff;
+    color: #24292f;
+    border: 1px solid #d0d7de;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    line-height: 1.6;
+    overflow-wrap: break-word;
+}
+.md-render h1, .md-render h2, .md-render h3,
+.md-render h4, .md-render h5, .md-render h6 {
+    margin: 1.2em 0 0.6em;
+    font-weight: 600;
+    line-height: 1.25;
+    color: #1f2328;
+}
+.md-render h1 { font-size: 1.6em; padding-bottom: 0.3em; border-bottom: 1px solid #d8dee4; }
+.md-render h2 { font-size: 1.35em; padding-bottom: 0.3em; border-bottom: 1px solid #d8dee4; }
+.md-render h3 { font-size: 1.15em; }
+.md-render h4 { font-size: 1em; }
+.md-render p { margin: 0.6em 0; }
+.md-render ul, .md-render ol { margin: 0.6em 0; padding-left: 2em; }
+.md-render li { margin: 0.2em 0; }
+.md-render li + li { margin-top: 0.2em; }
+.md-render blockquote {
+    margin: 0.6em 0;
+    padding: 0 1em;
+    color: #57606a;
+    border-left: 0.25em solid #d0d7de;
+}
+.md-render code {
+    padding: 0.2em 0.4em;
+    margin: 0;
+    font-size: 85%;
+    font-family: 'SF Mono', 'Consolas', monospace;
+    background-color: #eff1f3;
+    border-radius: 6px;
+}
+.md-render pre {
+    padding: 16px;
+    overflow: auto;
+    line-height: 1.45;
+    background-color: #f6f8fa;
+    border-radius: 6px;
+}
+.md-render pre code {
+    padding: 0;
+    margin: 0;
+    font-size: 100%;
+    background: transparent;
+    white-space: pre;
+}
+.md-render table {
+    border-collapse: collapse;
+    margin: 0.6em 0;
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+}
+.md-render th, .md-render td {
+    padding: 6px 13px;
+    border: 1px solid #d0d7de;
+}
+.md-render th { font-weight: 600; background-color: #f6f8fa; }
+.md-render tr:nth-child(2n) { background-color: #f6f8fa; }
+.md-render img { max-width: 100%; }
+.md-render hr { height: 1px; border: 0; background: #d8dee4; margin: 1.2em 0; }
+.md-render a { color: #0969da; text-decoration: none; }
+.md-render a:hover { text-decoration: underline; }
+
 /* 系统变量配置：左右两栏（单条添加 / CSV 批量导入） */
 .cfg-two-col {
     display: flex;

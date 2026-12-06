@@ -17,10 +17,13 @@
 #   RUNNER_PORT runner 监听端口（默认 21001）
 #   RUNNER_MAX_CONCURRENT  单 runner 最大并发（默认 8）
 #   RUNNER_CONTAINER_NAME  runner 容器名（默认取部署目录名）
+#   LLM_NET_SUBNET         llm_net 网桥子网（可选，如 11.234.0.0/16）
+#   LLM_NET_GATEWAY        llm_net 网桥网关（可选，配合 LLM_NET_SUBNET）
 #
-# 首次部署会自动创建 llm_net 网桥（bridge）。control / runner / api-gate 等
-# 挂在同一 llm_net 上后，控制面可用容器名（如 https://dp-agt-runner1:21001）
+# 首次部署会自动创建 llm_net 网桥（bridge，默认由 Docker 分配网段）。control / runner /
+# api-gate 等挂在同一 llm_net 上后，控制面可用容器名（如 https://dp-agt-runner1:21001）
 # 直接访问 runner，无需依赖宿主机 IP 与端口映射。
+# 如需固定网段：./build/deploy.sh up control --subnet=11.234.0.0/16 --gateway=11.234.0.1
 set -euo pipefail
 
 # 定位项目根目录（本脚本位于 build/ 下）。用 BASH_SOURCE 而非 $0，
@@ -34,9 +37,26 @@ export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-$(basename "$PWD")}"
 
 ENV_FILE="data/.runner-env"
 
-# 自定义 llm_net 子网（避开 Docker 默认 172.* 段；可用环境变量覆盖，如 LLM_NET_SUBNET=11.235.0.0/16）
-LLM_NET_SUBNET="${LLM_NET_SUBNET:-11.234.0.0/16}"
-LLM_NET_GATEWAY="${LLM_NET_GATEWAY:-11.234.0.1}"
+# 自定义 llm_net 子网（可选）。
+#   默认不指定 IP 段，由 Docker 自动分配（172.*）。
+#   可通过环境变量 LLM_NET_SUBNET / LLM_NET_GATEWAY，或命令行参数 --subnet= / --gateway= 覆盖。
+#   例：./build/deploy.sh up control --subnet=11.234.0.0/16 --gateway=11.234.0.1
+LLM_NET_SUBNET="${LLM_NET_SUBNET:-}"
+LLM_NET_GATEWAY="${LLM_NET_GATEWAY:-}"
+
+# 从命令行参数中抽取 --subnet / --gateway（可出现在任意位置），其余参数原样返回。
+PARSED_ARGS=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --subnet=*)  LLM_NET_SUBNET="${1#*=}" ;;
+    --gateway=*) LLM_NET_GATEWAY="${1#*=}" ;;
+    --subnet)    LLM_NET_SUBNET="${2:-}"; shift ;;
+    --gateway)   LLM_NET_GATEWAY="${2:-}"; shift ;;
+    *)           PARSED_ARGS+=("$1") ;;
+  esac
+  shift
+done
+set -- "${PARSED_ARGS[@]}"
 
 # ── 工具函数 ────────────────────────────────────────────────────
 msg()  { printf '\n\033[1;32m[deploy]\033[0m %s\n' "$*"; }
@@ -86,23 +106,38 @@ ensure_llm_net() {
   if ! command -v docker >/dev/null 2>&1; then
     die "未找到 docker 命令，无法管理 llm_net 网桥"
   fi
+
+  # gateway 依赖 subnet；只传 gateway 不传 subnet 时 Docker 会报错，这里提前拦截。
+  if [[ -z "$LLM_NET_SUBNET" && -n "$LLM_NET_GATEWAY" ]]; then
+    die "指定了 --gateway 但未指定 --subnet，请同时提供 --subnet=..."
+  fi
+
+  local create_args=(--driver bridge)
+  if [[ -n "$LLM_NET_SUBNET" ]]; then
+    create_args+=(--subnet="$LLM_NET_SUBNET")
+    [[ -n "$LLM_NET_GATEWAY" ]] && create_args+=(--gateway="$LLM_NET_GATEWAY")
+  fi
+
   if docker network inspect llm_net >/dev/null 2>&1; then
-    # 检查已有网桥的 subnet 是否与期望一致，避免旧网桥（默认 172.x）被复用
-    local current_subnet
-    current_subnet=$(docker network inspect llm_net --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}' 2>/dev/null)
-    if [ "$current_subnet" != "$LLM_NET_SUBNET" ]; then
-      warn "检测到 llm_net 网桥 subnet 为 $current_subnet，需要重建为 $LLM_NET_SUBNET"
-      warn "请先 down 所有 control/runner 容器，然后 docker network rm llm_net，再重新部署"
-      return 1
+    # 仅当显式指定 subnet 时才校验既有网段是否一致；未指定时直接复用既有网桥。
+    if [[ -n "$LLM_NET_SUBNET" ]]; then
+      local current_subnet
+      current_subnet=$(docker network inspect llm_net --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}' 2>/dev/null)
+      if [ "$current_subnet" != "$LLM_NET_SUBNET" ]; then
+        warn "检测到 llm_net 网桥 subnet 为 $current_subnet，需要重建为 $LLM_NET_SUBNET"
+        warn "请先 down 所有 control/runner 容器，然后 docker network rm llm_net，再重新部署"
+        return 1
+      fi
     fi
     return 0
   fi
-  msg "检测到 llm_net 网桥不存在，自动创建 (driver=bridge, subnet=$LLM_NET_SUBNET)"
-  docker network create \
-    --driver bridge \
-    --subnet="$LLM_NET_SUBNET" \
-    --gateway="$LLM_NET_GATEWAY" \
-    llm_net
+
+  if [[ -n "$LLM_NET_SUBNET" ]]; then
+    msg "检测到 llm_net 网桥不存在，自动创建 (driver=bridge, subnet=$LLM_NET_SUBNET)"
+  else
+    msg "检测到 llm_net 网桥不存在，自动创建 (driver=bridge, 使用 Docker 默认网段)"
+  fi
+  docker network create "${create_args[@]}" llm_net
 }
 
 # 预创建 compose 里所有 bind mount 的源目录（owner 为当前用户）。
@@ -292,7 +327,8 @@ case "$cmd" in
   ps|status) cmd_ps "$@" ;;
   gen-token) cmd_gen_token ;;
   -h|--help|help)
-    sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
+    # 打印头部注释块（从第 2 行到 set -euo pipefail 之前），去掉行首 #。
+    awk 'NR==1{next} /^set -euo pipefail/{exit} {sub(/^# ?/, ""); print}' "$0"
     ;;
   *)
     echo "用法: $0 [up|down|restart|logs|ps] <control|runner>" >&2

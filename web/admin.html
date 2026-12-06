@@ -62,9 +62,11 @@
                     <div class="modal-lg" style="display:flex;flex-direction:column;">
                         <h3 style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
                             <span id="promptPreviewTitle"><i class="fas fa-file-code"></i></span>
-                            <button type="button" class="cfg-btn cfg-btn-reset" onclick="closePromptPreview()" style="margin-left:auto;">关闭</button>
+                            <button type="button" id="promptPreviewModeBtn" class="cfg-btn cfg-btn-reset" style="margin-left:auto;">源码</button>
+                            <button type="button" class="cfg-btn cfg-btn-reset" onclick="closePromptPreview()">关闭</button>
                         </h3>
-                        <pre id="promptPreviewContent" style="flex:1;min-height:0;overflow:auto;margin-top:16px;padding:14px;background:#2d2d2d;color:#f8f8f2;border-radius:8px;font-size:0.82rem;font-family:'SF Mono','Consolas',monospace;white-space:pre-wrap;word-break:break-all;"></pre>
+                        <pre id="promptPreviewContent" style="flex:1;min-height:0;overflow:auto;margin-top:16px;padding:14px;background:#2d2d2d;color:#f8f8f2;border-radius:8px;font-size:0.82rem;font-family:'SF Mono','Consolas',monospace;white-space:pre-wrap;word-break:break-all;display:none;"></pre>
+                        <div id="promptPreviewRender" class="md-render" style="flex:1;min-height:0;overflow:auto;margin-top:16px;"></div>
                         <div id="promptPreviewVars" style="flex-shrink:0;margin-top:16px;padding:14px;background:#f5f7fa;border-radius:8px;display:none;">
                             <div style="font-weight:600;color:#2c3e50;margin-bottom:10px;font-size:0.88rem;"><i class="fas fa-cubes"></i> 变量清单</div>
                             <div id="promptPreviewVarsList" style="display:flex;flex-wrap:wrap;gap:8px;"></div>
@@ -191,9 +193,11 @@
                     <div class="modal-lg" style="display:flex;flex-direction:column;">
                         <h3 style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
                             <span id="memoryModalTitle"><i class="fas fa-file-alt"></i> 记忆文件</span>
-                            <button type="button" class="cfg-btn cfg-btn-reset" onclick="closeMemoryModal()" style="margin-left:auto;">关闭</button>
+                            <button type="button" id="memoryModeBtn" class="cfg-btn cfg-btn-reset" style="margin-left:auto;">源码</button>
+                            <button type="button" class="cfg-btn cfg-btn-reset" onclick="closeMemoryModal()">关闭</button>
                         </h3>
-                        <pre id="memoryContent" style="flex:1;min-height:0;overflow:auto;margin-top:16px;padding:14px;background:#2d2d2d;color:#f8f8f2;border-radius:8px;font-size:0.82rem;font-family:'SF Mono','Consolas',monospace;white-space:pre-wrap;word-break:break-all;"></pre>
+                        <pre id="memoryContent" style="flex:1;min-height:0;overflow:auto;margin-top:16px;padding:14px;background:#2d2d2d;color:#f8f8f2;border-radius:8px;font-size:0.82rem;font-family:'SF Mono','Consolas',monospace;white-space:pre-wrap;word-break:break-all;display:none;"></pre>
+                        <div id="memoryRender" class="md-render" style="flex:1;min-height:0;overflow:auto;margin-top:16px;"></div>
                     </div>
                 </div>
             </div>
@@ -365,9 +369,11 @@
                     <div class="modal-lg" style="display:flex;flex-direction:column;">
                         <h3 style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
                             <span id="sessionFilePreviewTitle"><i class="fas fa-file-alt"></i> 文件预览</span>
-                            <button type="button" class="cfg-btn cfg-btn-reset" onclick="closeSessionFilePreview()" style="margin-left:auto;">关闭</button>
+                            <button type="button" id="sessionFilePreviewModeBtn" class="cfg-btn cfg-btn-reset" style="margin-left:auto;">源码</button>
+                            <button type="button" class="cfg-btn cfg-btn-reset" onclick="closeSessionFilePreview()">关闭</button>
                         </h3>
-                        <pre id="sessionFilePreviewContent" style="flex:1;min-height:0;overflow:auto;margin-top:16px;padding:14px;background:#2d2d2d;color:#f8f8f2;border-radius:8px;font-size:0.82rem;font-family:'SF Mono','Consolas',monospace;white-space:pre-wrap;word-break:break-all;"></pre>
+                        <pre id="sessionFilePreviewContent" style="flex:1;min-height:0;overflow:auto;margin-top:16px;padding:14px;background:#2d2d2d;color:#f8f8f2;border-radius:8px;font-size:0.82rem;font-family:'SF Mono','Consolas',monospace;white-space:pre-wrap;word-break:break-all;display:none;"></pre>
+                        <div id="sessionFilePreviewRender" class="md-render" style="flex:1;min-height:0;overflow:auto;margin-top:16px;"></div>
                     </div>
                 </div>
 
@@ -596,6 +602,8 @@
 <script src="/static/lib/flatpickr/flatpickr.min.js"></script>
 <script src="/static/lib/flatpickr/flatpickr.zh.js"></script>
 <script src="/static/lib/flatpickr/flatpickr.confirmDate.js"></script>
+<script src="/static/lib/marked/marked.min.js"></script>
+<script src="/static/lib/dompurify/purify.min.js"></script>
 <script src="/static/js/admin.js"></script>
 </body>
 </html>

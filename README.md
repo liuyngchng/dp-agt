@@ -45,11 +45,21 @@ npm run dev:runner   # 热更启动 runner，监听 RUNNER_PORT（默认 21001�
 当前分支只支持集群模式。控制面与 runner 分离部署，runner 可水平扩容。
 
 ```bash
-./build/build.sh            # 构建镜像（产出 dp-agt:<version>）
+./build/build.sh            # 构建镜像（产出本地 dp-agt:<version>）
+./build/delivery.sh         # 交付：导出镜像 tar.gz + 打包部署脚本（跨机器分发用）
 ./build/deploy.sh gen-token # 生成控制面↔runner 认证 token（写入 data/.runner-env）
 ./build/deploy.sh up runner # 在 runner 服务器上启动 runner
 ./build/deploy.sh up control# 在控制面服务器上启动控制面
 ```
+
+`deploy.sh up` 会自动创建共享网桥 `llm_net`（bridge），**默认网段由 Docker 自动分配**。如需固定网段，用命令行参数或环境变量（各服务需保持同一网段）：
+
+```bash
+./build/deploy.sh up control --subnet=11.234.0.0/16 --gateway=11.234.0.1
+# 或：LLM_NET_SUBNET=11.234.0.0/16 LLM_NET_GATEWAY=11.234.0.1 ./build/deploy.sh up control
+```
+
+查看完整用法：`./build/deploy.sh --help`。
 
 - **控制面**：对外 API + 管理后台 + 队列调度 + 唯一 SQLite 写者（挂载 `data/`）
 - **runner**：无状态执行节点，只跑 Claude Agent SDK；不读 SQLite、不读 `prompts/`、不挂整个 `data/`（仅挂 `data/memory/` 供记忆库读取，见下文「记忆库同步」）

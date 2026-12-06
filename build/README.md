@@ -9,7 +9,7 @@
 > 端口一览：`20001` = 控制面对外（`HOST_PORT`），`21001` = runner 默认端口（`RUNNER_PORT`；同机多 runner 才需要 `21002` 等不同端口）。
 > 外部服务端口由 `cfg.yml` 的 `llm.base_url` 与 `prompt_config` 表（注入为 `DP_*` 环境变量）决定，非固定值。
 
-![集群拓扑](topology.svg)
+![集群拓扑](../doc/topology.svg)
 
 - **控制面**：唯一 SQLite 写者，挂载 `data/` 持久化目录。轻量，单实例。
 - **runner**：无状态执行节点，不读 SQLite / prompts / secrets；本地 `runtime/tasks/` 重启即丢，但会话历史 `runtime/claude-config/` 挂载到 `data/claude-config` 持久化，重建后仍可 resume。
@@ -97,27 +97,37 @@
 ```bash
 # 在构建机上执行一次
 ./build/build.sh 0.1.0
-# 产出 dp-agt:0.1.0
+# 产出本地镜像 dp-agt:0.1.0（不导出、不打部署包）
 ```
 
-### 4.2 分发镜像到各服务器（本地打包拷贝）
-
-在构建机上把镜像打成 tar 包，拷到各服务器后加载：
+### 4.2 交付：导出镜像 + 打包部署文件
 
 ```bash
-# 构建机：打包
-docker save dp-agt:0.1.0 | gzip > dp-agt-0.1.0.tar.gz
+# 构建镜像后，单独执行交付脚本，导出镜像归档 + 部署包
+./build/delivery.sh 0.1.0
+# 产出 dp-agt.0.1.0.<timestamp>.tar.gz       （Docker 镜像归档）
+# 产出 dp-agt-deploy-config.0.1.0.<timestamp>.tar.gz （部署脚本/配置包）
+```
 
+> `delivery.sh` 不重新构建，只从本地已存在的镜像导出并打包部署文件。
+> 版本号解析与 `build.sh` 一致（`VERSION` env > 位置参数 > `package.json`）。
+
+### 4.3 分发镜像到各服务器（本地打包拷贝）
+
+把上一步生成的镜像归档拷贝到各服务器后加载：
+
+```bash
 # 拷贝到每台 runner / 控制面服务器
-scp dp-agt-0.1.0.tar.gz user@<server-host>:/tmp/
+scp dp-agt.0.1.0.<timestamp>.tar.gz user@<server-host>:/tmp/
 
 # 各服务器：加载
-ssh user@<server-host> "docker load < /tmp/dp-agt-0.1.0.tar.gz"
+ssh user@<server-host> "docker load < /tmp/dp-agt.0.1.0.<timestamp>.tar.gz"
 ```
 
 > 每台服务器都需本地加载一份 `dp-agt` 镜像，`deploy.sh` 启动时会检查本地镜像是否存在。
+> （等价的手动命令仍是 `docker save dp-agt:0.1.0 | gzip > dp-agt-0.1.0.tar.gz`，但推荐直接用 `delivery.sh`。）
 
-### 4.3 生成认证 token
+### 4.4 生成认证 token
 
 在**控制面服务器**上执行一次：
 
@@ -128,7 +138,7 @@ ssh user@<server-host> "docker load < /tmp/dp-agt-0.1.0.tar.gz"
 
 把 `data/.runner-env` 复制到**每一台 runner 服务器**的同名路径，确保控制面与所有 runner 的 token 一致。
 
-### 4.4 启动 runner
+### 4.5 启动 runner
 
 在**每台 runner 服务器**上（已放好镜像 + `data/.runner-env`）：
 
@@ -165,6 +175,23 @@ RUNNER_PORT=21002 ./build/deploy.sh up runner   # 第二个
 
 > 容器名由 compose 自动生成为 `项目名_runner_1`（如 `dp-agt-runner1-runner-1`、`dp-agt-runner2-runner-1`），无需手动指定；`down` / `restart` / `logs` 在各自目录内执行即可精准命中对应实例。
 
+### 4.5.1 自定义 llm_net 网段（可选）
+
+`deploy.sh up` 会自动创建共享网桥 `llm_net`（bridge），**默认网段由 Docker 自动分配（172.x）**，无需手动 `docker network create`。
+
+如需固定网段（例如与已有 `11.234.0.0/16` 环境保持一致），两种方式任选：
+
+```bash
+# 方式一：命令行参数（推荐）
+./build/deploy.sh up control --subnet=11.234.0.0/16 --gateway=11.234.0.1
+./build/deploy.sh up runner   --subnet=11.234.0.0/16 --gateway=11.234.0.1
+
+# 方式二：环境变量
+LLM_NET_SUBNET=11.234.0.0/16 LLM_NET_GATEWAY=11.234.0.1 ./build/deploy.sh up control
+```
+
+> 注意：`llm_net` 是 control / runner / api-gate / doc-util 共享的网桥。只要在任意一个服务上首次创建，其余服务会直接复用；因此**固定网段时各服务应使用同一网段**。查看完整用法：`./build/deploy.sh --help`。
+
 验证：
 
 ```bash
@@ -173,7 +200,7 @@ curl -k https://localhost:21001/status -H "Authorization: Bearer <token>"
 # 返回 { "capacity": 5, "running_count": 0, "uptime_ms": ... }
 ```
 
-### 4.5 配置并启动控制面
+### 4.6 配置并启动控制面
 
 **① 编辑控制面服务器的 `data/cfg.yml`，填写各 runner 地址：**
 
@@ -247,6 +274,8 @@ curl -k https://<控制面IP>:20001/health
 | `RUNNER_TIMEOUT_MS` | `600000` | runner | 看门狗滑动超时 |
 | `RUNNER_GRACE_MS` | `60000` | runner | 看门狗宽限 |
 | `RUNNER_USE_HTTPS` | `1` | runner | `0` 退化为 HTTP |
+| `LLM_NET_SUBNET` | 空（Docker 自动分配 172.x） | 两者 | `llm_net` 网桥子网，如 `11.234.0.0/16` |
+| `LLM_NET_GATEWAY` | 空 | 两者 | `llm_net` 网桥网关，配合 `LLM_NET_SUBNET` |
 
 ---
 
@@ -278,6 +307,7 @@ curl -k https://<控制面IP>:20001/health
 | 路径 | 说明 |
 |------|------|
 | `build/build.sh` | 构建镜像 |
+| `build/delivery.sh` | 交付：导出镜像归档 + 打包部署文件 |
 | `build/compose.control.yml` | 控制面 compose 定义 |
 | `build/compose.runner.yml` | runner compose 定义 |
 | `build/deploy.sh` | 部署脚本（角色化命令） |

@@ -22,6 +22,15 @@ RUNNER_PORT=21002 RUNNER_MAX_CONCURRENT=8  ./build/deploy.sh up runner   # 第�
 `deploy.sh up` 会自动检测并创建 `llm_net`（bridge）网桥，无需手动 `docker network create`。
 control / runner / api-gate / doc-util 等外部服务挂在同一 `llm_net` 上，可通过容器名互访。
 
+**默认网段由 Docker 自动分配**（172.x）。如需固定网段（如 `11.234.0.0/16`），用命令行参数或环境变量，各服务需保持同一网段：
+
+```bash
+./build/deploy.sh up control --subnet=11.234.0.0/16 --gateway=11.234.0.1
+LLM_NET_SUBNET=11.234.0.0/16 LLM_NET_GATEWAY=11.234.0.1 ./build/deploy.sh up runner
+```
+
+查看完整用法：`./build/deploy.sh --help`。
+
 同机部署时，控制面用容器名访问 runner（而非宿主机 IP），data/cfg.yml 里填：
 
 ```yaml

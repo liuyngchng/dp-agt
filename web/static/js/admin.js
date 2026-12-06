@@ -432,7 +432,7 @@ async function previewMemory(filename) {
             return;
         }
         document.getElementById('memoryModalTitle').innerHTML = '<i class="fas fa-file-alt"></i> ' + escHtml(filename);
-        document.getElementById('memoryContent').textContent = json.data.content || '';
+        bindMdMode({ contentId: 'memoryContent', renderId: 'memoryRender', btnId: 'memoryModeBtn', raw: json.data.content || '' });
         document.getElementById('memoryModal').classList.add('show');
     } catch (err) {
         toast('预览失败: ' + err.message, 'error');
@@ -845,7 +845,7 @@ function openPromptPreview(idx) {
     const p = previews[idx];
     if (!p) return;
     document.getElementById('promptPreviewTitle').innerHTML = '<i class="fas fa-file-code"></i> ' + escHtml(p.file);
-    document.getElementById('promptPreviewContent').textContent = p.raw || '';
+    bindMdMode({ contentId: 'promptPreviewContent', renderId: 'promptPreviewRender', btnId: 'promptPreviewModeBtn', raw: p.raw || '' });
 
     // 渲染变量清单
     const varsWrap = document.getElementById('promptPreviewVars');
@@ -1025,6 +1025,40 @@ bindFileLabel('memoryFileInput', 'memoryFileName');
 
 // ==== Utilities ====
 function escHtml(s) { if (!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// ==== Markdown 渲染预览 ====
+// 将 markdown 文本安全渲染为 HTML（marked 解析 + DOMPurify 消毒）。默认渲染模式，可切换源码。
+function renderMarkdownSafe(md) {
+    if (!md) return '';
+    if (window.marked && window.marked.parse) {
+        const raw = window.marked.parse(String(md));
+        if (window.DOMPurify && window.DOMPurify.sanitize) return window.DOMPurify.sanitize(raw);
+        return raw;
+    }
+    // 未加载渲染库时降级为纯文本
+    return '<pre>' + escHtml(md) + '</pre>';
+}
+// 切换「渲染 / 源码」两种预览模式的通用实现
+// opts: { contentId, renderId, btnId, raw }
+function bindMdMode(opts) {
+    const contentEl = document.getElementById(opts.contentId);
+    const renderEl = document.getElementById(opts.renderId);
+    const btn = document.getElementById(opts.btnId);
+    const setMode = function (mode) {
+        const isRender = (mode === 'render');
+        renderEl.style.display = isRender ? 'block' : 'none';
+        contentEl.style.display = isRender ? 'none' : 'block';
+        btn.textContent = isRender ? '源码' : '渲染';
+    };
+    setMode('render');
+    if (renderEl) renderEl.innerHTML = renderMarkdownSafe(opts.raw);
+    if (contentEl) contentEl.textContent = opts.raw || '';
+    btn._mdRaw = opts.raw;
+    btn.onclick = function () {
+        const next = (renderEl.style.display !== 'none') ? 'source' : 'render';
+        setMode(next);
+    };
+}
 function fmtTs(s) { if (!s) return '-'; /* 数据库 created_at / finished_at 为 ISO，格式化为秒 */ try { const d = new Date(s); if (isNaN(d.getTime())) return s; const p = (n) => String(n).padStart(2,'0'); return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); } catch { return s; } }
 /** 时间线用：保留毫秒。已格式化的时间直接返回，否则从 ISO 转换 */
 function fmtTimelineTs(s) { if (!s) return ''; if (/^\d{2}:\d{2}:\d{2}/.test(s)) return s; /* 旧 HH:MM:ss.SSS */ if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(s)) return s; /* 已是 YYYY-MM-DD HH:MM:ss(.SSS) */ try { const d = new Date(s); if (isNaN(d.getTime())) return s; const p = (n) => String(n).padStart(2,'0'); return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) + '.' + String(d.getMilliseconds()).padStart(3,'0'); } catch { return s; } }
@@ -2254,20 +2288,23 @@ function closeSessionFiles() {
 
 async function previewSessionFile(relPath) {
     if (!_sessionFilesSessionId) return;
-    const contentEl = document.getElementById('sessionFilePreviewContent');
     document.getElementById('sessionFilePreviewTitle').innerHTML = '<i class="fas fa-file-alt"></i> ' + escHtml(relPath);
-    contentEl.textContent = '加载中...';
     document.getElementById('sessionFilePreviewModal').classList.add('show');
+    const contentEl = document.getElementById('sessionFilePreviewContent');
+    const renderEl = document.getElementById('sessionFilePreviewRender');
+    contentEl.style.display = 'block';
+    renderEl.style.display = 'none';
+    contentEl.textContent = '加载中...';
     try {
         const r = await fetch(API + '/sessions/' + encodeURIComponent(_sessionFilesSessionId) + '/file-content?path=' + encodeURIComponent(relPath));
         const j = await r.json();
         if (j.code === 0) {
-            contentEl.textContent = j.data.content || '';
+            bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', btnId: 'sessionFilePreviewModeBtn', raw: j.data.content || '' });
         } else {
-            contentEl.textContent = '无法预览: ' + (j.message || '未知错误');
+            bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', btnId: 'sessionFilePreviewModeBtn', raw: '无法预览: ' + (j.message || '未知错误') });
         }
     } catch (e) {
-        contentEl.textContent = '预览失败: ' + e.message;
+        bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', btnId: 'sessionFilePreviewModeBtn', raw: '预览失败: ' + e.message });
     }
 }
 
