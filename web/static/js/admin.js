@@ -2045,11 +2045,16 @@ async function loadAudit(mode, page = 1) {
 }
 
 // 仅当配置了「任务展示字段（标题）/ 会话分组字段」时展示对应查询输入框
+// TODO 临时隐藏「标题」「会话分组」两个检索项
 function updateAuditSearchInputs() {
     const titleG = document.getElementById('auditTitleG');
-    if (titleG) titleG.style.display = _auditDisplayField ? '' : 'none';
+    const titleInput = document.getElementById('auditTitle');
+    if (titleG) titleG.style.display = 'none';
+    if (titleInput) titleInput.value = '';
     const skG = document.getElementById('auditSessionKeyG');
-    if (skG) skG.style.display = _auditSessionKeyField ? '' : 'none';
+    const skInput = document.getElementById('auditSessionKey');
+    if (skG) skG.style.display = 'none';
+    if (skInput) skInput.value = '';
 }
 
 function renderAuditHeader() {
