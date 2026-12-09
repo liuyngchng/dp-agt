@@ -265,15 +265,13 @@ function stopMonitorTimer() {
     }
 }
 
-/** 相对时间：ts 为 Unix 毫秒，输出「X 秒前 / X 分钟前」，未来时间为「刚刚」 */
-function fmtAgo(ts) {
-    if (!ts) return '-';
-    const diff = Date.now() - ts;
-    if (diff < 0) return '刚刚';
-    if (diff < 1000) return '刚刚';
-    if (diff < 60000) return Math.floor(diff / 1000) + ' 秒前';
-    if (diff < 3600000) return Math.floor(diff / 60000) + ' 分钟前';
-    return Math.floor(diff / 3600000) + ' 小时前';
+/** 相对时长：ageMs 为服务端算好的心跳年龄（毫秒），输出「X 秒前 / X 分钟前」 */
+function fmtAgeMs(ageMs) {
+    if (ageMs == null || isNaN(ageMs)) return '-';
+    if (ageMs < 1000) return '刚刚';
+    if (ageMs < 60000) return Math.floor(ageMs / 1000) + ' 秒前';
+    if (ageMs < 3600000) return Math.floor(ageMs / 60000) + ' 分钟前';
+    return Math.floor(ageMs / 3600000) + ' 小时前';
 }
 
 function statusDot(up, title) {
@@ -324,8 +322,6 @@ async function loadMonitor() {
             return;
         }
 
-        const heartbeatMs = d.runner.heartbeat_ms || 5000;
-        const staleMs = heartbeatMs * 2;
         let html = '<div class="table-scroll"><table class="result-table"><thead><tr>'
             + '<th class="col-status">状态</th><th class="col-node">节点</th><th class="col-num">容量</th>'
             + '<th class="col-num">运行中</th><th class="col-num">派发中</th><th class="col-num">空闲槽位</th>'
@@ -333,12 +329,14 @@ async function loadMonitor() {
             + '</tr></thead><tbody>';
         for (const r of runners) {
             const up = r.status === 'up';
-            const lastHb = r.last_heartbeat_ts;
-            const stale = up && lastHb && (Date.now() - lastHb) > staleMs;
-            const hbCell = up && lastHb
+            // 心跳是否超时由服务端判定（heartbeat_age_ms 基于控制面单机时间自比，避免客户端时钟偏差），
+            // 前端只负责渲染，绝不用 Date.now() 与 last_heartbeat_ts 相减。
+            const ageMs = r.heartbeat_age_ms;
+            const stale = !!r.stale;
+            const hbCell = up && ageMs != null
                 ? (stale
-                    ? '<span style="color:#f9a825;font-weight:600;">' + escHtml(fmtAgo(lastHb)) + '（超时）</span>'
-                    : escHtml(fmtAgo(lastHb)))
+                    ? '<span style="color:#f9a825;font-weight:600;">' + escHtml(fmtAgeMs(ageMs)) + '（超时）</span>'
+                    : escHtml(fmtAgeMs(ageMs)))
                 : '<span style="color:#999;">-</span>';
             // 容量不一致告警：仅对在线且已上报过 /status 的 runner 提示
             const capMismatch = up && r.reported_capacity != null && r.reported_capacity !== r.capacity;

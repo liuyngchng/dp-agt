@@ -52,19 +52,37 @@ export function initDispatcher(c: Config): void {
 
 function startHeartbeat(): void {
   if (heartbeatTimer) return;
-  heartbeatTimer = setInterval(async () => {
-    for (const r of runnersStore.list()) {
-      try {
-        const st = await getRunnerStatus(r.addr, httpCfg);
-        runningCount.set(r.id, st.running_count);
-        uptimeMs.set(r.id, st.uptime_ms);
-        reportedCapacity.set(r.id, st.capacity);
-        runnersStore.heartbeat(r.id);
-      } catch (err) {
-        log.warn({ runner: r.name, error: String(err) }, 'runner_heartbeat_failed');
-        runnersStore.markDown(r.id);
-      }
+
+  // 防止上一次心跳还没跑完就重入（下个周期到来时若上一轮仍在途，跳过本轮）。
+  let inFlight = false;
+
+  const tick = async () => {
+    if (inFlight) return;
+    inFlight = true;
+    try {
+      // 并行轮询所有 runner：某台连接慢/超时不应拖慢其它节点的心跳，
+      // 否则「up 但心跳过期」的假象会持续存在。
+      await Promise.all(
+        runnersStore.list().map(async (r) => {
+          try {
+            const st = await getRunnerStatus(r.addr, httpCfg);
+            runningCount.set(r.id, st.running_count);
+            uptimeMs.set(r.id, st.uptime_ms);
+            reportedCapacity.set(r.id, st.capacity);
+            runnersStore.heartbeat(r.id);
+          } catch (err) {
+            log.warn({ runner: r.name, error: String(err) }, 'runner_heartbeat_failed');
+            runnersStore.markDown(r.id);
+          }
+        }),
+      );
+    } finally {
+      inFlight = false;
     }
+  };
+
+  heartbeatTimer = setInterval(() => {
+    void tick();
   }, cfg.runner.heartbeat_ms);
   heartbeatTimer.unref();
 }
@@ -171,15 +189,25 @@ export interface RunnerOverview {
   free_slots: number;         // max(0, capacity - busy)
   reported_capacity: number | null; // runner 上报的真实 capacity（未心跳过为 null）
   last_heartbeat_ts: number | null;
+  heartbeat_age_ms: number | null;  // 服务端自算：Date.now() - last_heartbeat_ts（单机自比，无钟差）
+  stale: boolean;                   // 服务端判定：心跳是否过期（仅 up 且有过心跳时可能为 true）
   uptime_ms: number;          // runner 上报的启动时长
+}
+
+/** 心跳过期阈值：heartbeat_ms 的 3 倍。心跳 5s、监控页也 5s 轮询，2 倍太紧易闪。 */
+function isStale(lastHeartbeatTs: number | null, heartbeatMs: number): boolean {
+  if (!lastHeartbeatTs) return false;
+  return Date.now() - lastHeartbeatTs > heartbeatMs * 3;
 }
 
 /** 汇总所有 runner（含 down）的观测状态，供 admin 监控页一次性拉取 */
 export function getRunnersOverview(): RunnerOverview[] {
+  const heartbeatMs = cfg.runner.heartbeat_ms;
   return runnersStore.list().map((r) => {
     const running = runningCount.get(r.id) ?? 0;
     const assignedCountValue = assignedCount(r.id);
     const busy = Math.max(running, assignedCountValue);
+    const heartbeatAgeMs = r.last_heartbeat_ts == null ? null : Math.max(0, Date.now() - r.last_heartbeat_ts);
     return {
       id: r.id,
       name: r.name,
@@ -192,6 +220,8 @@ export function getRunnersOverview(): RunnerOverview[] {
       free_slots: Math.max(0, r.capacity - busy),
       reported_capacity: reportedCapacity.get(r.id) ?? null,
       last_heartbeat_ts: r.last_heartbeat_ts,
+      heartbeat_age_ms: heartbeatAgeMs,
+      stale: r.status === 'up' && isStale(r.last_heartbeat_ts, heartbeatMs),
       uptime_ms: uptimeMs.get(r.id) ?? 0,
     };
   });
