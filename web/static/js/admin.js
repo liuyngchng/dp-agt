@@ -110,10 +110,12 @@ function closeTaskModal() { document.getElementById('taskModal').classList.remov
 
 // ==== 访问路径 → 功能名 缓存（用于任务/审计表格的访问路径 tooltip） ====
 let _ifaceNameMap = {};
+let _ifaceList = [];
 function _setIfaceNameMap(list) {
     const m = {};
     (list || []).forEach(i => { if (i.path) m[i.path] = i.name || ''; });
     _ifaceNameMap = m;
+    _ifaceList = list || [];
 }
 async function refreshIfaceNameMap() {
     try {
@@ -163,7 +165,7 @@ async function loadInterfaces() {
     list.sort(ifaceOrderCompare);
     const tbody = document.getElementById('ifacesTbody');
     if (list.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:#999;padding:24px;">暂无访问路径</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#999;padding:24px;">暂无访问路径</td></tr>';
         return;
     }
     tbody.innerHTML = list.map((i, idx) => {
@@ -175,6 +177,9 @@ async function loadInterfaces() {
             <td>${name}</td>
             <td>${path}</td>
             <td>${ts}</td>
+            <td class="col-action">
+                <button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="previewInterfaceByPath('${escJs(i.path)}')" title="预览"><i class="fas fa-eye"></i></button>
+            </td>
         </tr>`;
     }).join('');
 }
@@ -842,15 +847,27 @@ function openPromptPreview(idx) {
     const previews = window._promptPreviews || [];
     const p = previews[idx];
     if (!p) return;
-    document.getElementById('promptPreviewTitle').innerHTML = '<i class="fas fa-file-code"></i> ' + escHtml(p.file);
-    bindMdMode({ contentId: 'promptPreviewContent', renderId: 'promptPreviewRender', btnId: 'promptPreviewModeBtn', raw: p.raw || '' });
+    showPromptPreview(p.file, p.raw || '', p.variables || []);
+}
+
+// 从访问路径表直接预览（普通用户亦可用，接口返回自带 prompt 内容）
+function previewInterfaceByPath(path) {
+    const iface = (_ifaceList || []).find(i => i.path === path);
+    if (!iface) return toast('未找到该访问路径对应的模板', 'error');
+    showPromptPreview(iface.path, iface.prompt || '', []);
+}
+
+// 统一渲染预览弹窗：file 用于标题，raw 为 markdown 原文，variables 为变量清单（可选）
+function showPromptPreview(file, raw, variables) {
+    document.getElementById('promptPreviewTitle').innerHTML = '<i class="fas fa-file-code"></i> ' + escHtml(file);
+    bindMdMode({ contentId: 'promptPreviewContent', renderId: 'promptPreviewRender', btnId: 'promptPreviewModeBtn', raw: raw || '' });
 
     // 渲染变量清单
     const varsWrap = document.getElementById('promptPreviewVars');
     const varsList = document.getElementById('promptPreviewVarsList');
-    if (p.variables && p.variables.length > 0) {
+    if (variables && variables.length > 0) {
         varsWrap.style.display = 'block';
-        varsList.innerHTML = p.variables.map(function (v) {
+        varsList.innerHTML = variables.map(function (v) {
             var typeConfig = {
                 'request': { color: '#1565c0', bg: '#e3f2fd', icon: 'fa-arrow-right-to-bracket' },
                 'section': { color: '#6a1b9a', bg: '#f3e5f5', icon: 'fa-puzzle-piece' },
