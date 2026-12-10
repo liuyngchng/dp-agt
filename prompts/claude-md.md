@@ -37,6 +37,35 @@ curl -s -k --noproxy '*' -w'\n' -X POST "${DP_DOC_DOC_UTIL_URL}/extract/txt" \
 - 用 `--noproxy '*'` 绕过代理直连；
 - 文件大小上限 64 MB
 
+## 印章识别服务
+
+如需更精确地识别文档中的印章文字（尤其蓝色/黑色章、椭圆章、模糊章等 `doc-util` 印章字段识别不佳的场景），可使用独立的印章识别服务 `seal-util`（基于 `GLM-OCR` 视觉模型，CPU 部署），接收整页文档或图片，自动定位红色印章并识别环形/中心文字。
+
+调用方式如下所示。
+
+```bash
+curl -s -k --noproxy '*' -w'\n' -X POST "${DP_DOC_SEAL_UTIL_URL}/parse" \
+  -F "file=@文件名" | jq '.'
+```
+
+返回 `JSON` 数据内容说明如下:
+- `has_seal`: 是否识别到印章文字（true：有；false：无）；
+- `seal_text`: 印章文字列表，如 ["XX科技有限公司", "财务专用章"]；
+- `seal_regions`: 每个印章区域的坐标 `bbox=[x1,y1,x2,y2]` 与原文；
+- `full_text`: 全部识别文本
+
+示例:
+```bash
+curl -s -k --noproxy '*' -w'\n' -X POST "${DP_DOC_SEAL_UTIL_URL}/parse" \
+  -F "file=@document.pdf" | jq -r '.seal_text[]'
+```
+
+注意事项:
+- 该服务使用自签名 `HTTPS` 证书，务必带 `-k`；
+- 用 `--noproxy '*'` 绕过代理直连；
+- `PDF` 仅识别首页；支持图片与 `PDF`，`file` 为 multipart 文件字段
+- 若 `${DP_DOC_SEAL_UTIL_URL}` 未配置，回退使用「文档解析服务」返回的 `seal_text` 字段
+
 ## 文档格式转换（`.doc` → `.docx`）
 
 同一个 `doc-util` 服务提供 `.doc`（旧版 Word，`OLE2` 格式）转 `.docx` 的能力，用于把正文提交到仅接受 `.docx` 的服务（如 rdCLI 审稿）之前做格式转换，调用方式如下所示。
