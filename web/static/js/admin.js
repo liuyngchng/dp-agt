@@ -174,7 +174,7 @@ async function loadInterfaces() {
         const ts = fmtTs(i.updated_at);
         return `<tr>
             <td class="col-seq">${idx + 1}</td>
-            <td>${name}</td>
+            <td class="col-func"><span title="${name}" style="display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;">${name}</span></td>
             <td>${path}</td>
             <td>${ts}</td>
             <td class="col-action">

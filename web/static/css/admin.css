@@ -747,6 +747,13 @@ input[type="checkbox"] {
 /* 表头对齐需与单元格一致：.result-table th 的 text-align:left 优先级高于单类选择器 */
 th.col-seq { text-align: center; }
 
+/* 功能列（访问路径表）— 宽度约等于一条较长功能名完整展示，更长则省略，悬停看全量 */
+.col-func {
+    width: 420px;
+    min-width: 420px;
+    max-width: 420px;
+}
+
 /* 标题列 — 来源不可控，设最大宽度，溢出省略 */
 .col-title {
     max-width: 200px;

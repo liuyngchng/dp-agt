@@ -31,7 +31,7 @@
 
                 <div class="table-scroll">
                     <table class="result-table">
-                        <thead><tr><th class="col-seq">序号</th><th>功能</th><th>访问路径</th><th>更新时间</th><th class="col-action">预览</th></tr></thead>
+                        <thead><tr><th class="col-seq">序号</th><th class="col-func">功能</th><th>访问路径</th><th>更新时间</th><th class="col-action">预览</th></tr></thead>
                         <tbody id="ifacesTbody"><tr><td colspan="5" style="text-align:center;color:#999;">加载中...</td></tr></tbody>
                     </table>
                 </div>
@@ -44,13 +44,13 @@
 
                 <!-- 横向子 tab -->
                 <div class="sub-tabs" style="display:flex;gap:8px;margin:20px 0 24px;border-bottom:2px solid #eef1f6;">
-                    <button type="button" class="sub-tab active" data-subtab="templates" onclick="switchInterfaceTab('templates')"><i class="fas fa-file-code"></i> 提示词模板</button>
+                    <button type="button" class="sub-tab active" data-subtab="templates" onclick="switchInterfaceTab('templates')"><i class="fas fa-file-code"></i> 提示词预览</button>
                     <button type="button" class="sub-tab" data-subtab="placeholder-preview" onclick="switchInterfaceTab('placeholder-preview')"><i class="fas fa-key"></i> 系统变量预览</button>
                     <button type="button" class="sub-tab" data-subtab="manage" onclick="switchInterfaceTab('manage')"><i class="fas fa-file-archive"></i> 提示词配置</button>
                     <button type="button" class="sub-tab" data-subtab="placeholders" onclick="switchInterfaceTab('placeholders')"><i class="fas fa-file-csv"></i> 系统变量配置</button>
                 </div>
 
-                <!-- Tab 1：提示词模板 -->
+                <!-- Tab 1：提示词预览 -->
                 <div class="sub-panel active" id="sub-templates">
                     <div id="previewWrap" style="display:none;">
                         <div id="previewFiles" class="prompt-file-list"></div>
@@ -148,9 +148,9 @@
                 <!-- Tab 1：文件列表 -->
                 <div class="sub-panel active" id="sub-memory-list">
                     <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
-                        <button class="cfg-btn cfg-btn-save" onclick="syncMemoryToRunners()"><i class="fas fa-sync-alt"></i> 同步到 Runner</button>
-                        <button class="cfg-btn cfg-btn-warn" onclick="clearAllMemories()"><i class="fas fa-broom"></i> 清空全部</button>
-                        <span id="memorySyncResult" style="font-size:0.85rem;color:#888;">上传/删除后自动同步；新 session 生效。</span>
+                        <button class="cfg-btn cfg-btn-save" style="flex-shrink:0;" onclick="syncMemoryToRunners()"><i class="fas fa-sync-alt"></i> 同步到 Runner</button>
+                        <button class="cfg-btn cfg-btn-warn" style="flex-shrink:0;" onclick="clearAllMemories()"><i class="fas fa-broom"></i> 清空全部</button>
+                        <span id="memorySyncResult" style="font-size:0.85rem;color:#888;flex:1;min-width:0;overflow-wrap:anywhere;">上传/删除后自动同步；新 session 生效。</span>
                     </div>
                     <div class="table-scroll">
                         <table class="result-table">
