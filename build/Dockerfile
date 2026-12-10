@@ -59,18 +59,26 @@ ENV LANG=C.UTF-8 \
     TZ=Asia/Shanghai
 
 # ---- System dependencies ----
+# file/xxd/zip/wget 供 Agent 的 shell 使用：判断 PDF/DOC/DOCX 真实格式
+# （magic bytes），十六进制查看，以及操作 zip 类格式（docx/xmind 本质是 zip）。
+# 注：PDF 文本/页数解析一律走 doc-util 接口（支持扫描版 OCR），故不装 poppler-utils；
+#     临时脚本用镜像内已有的 node，故不装 python3。
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
+    file \
     git \
     jq \
     ripgrep \
     sqlite3 \
     unzip \
     vim-tiny \
+    wget \
+    xxd \
     xz-utils \
+    zip \
     && rm -f /etc/apt/apt.conf.d/01proxy
 
 # ---- Node.js ----
