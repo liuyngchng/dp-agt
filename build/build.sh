@@ -108,6 +108,16 @@ mkdir -p "$PROJECT_ROOT/data/logs" \
          "$PROJECT_ROOT/data/claude-config"
 echo ""
 
+# ---- mock 数据兜底（不阻断构建） ----
+# mock.json 会被打进镜像（Dockerfile 第2类静态资源），但它在 .gitignore 中，
+# 新 clone / 干净环境可能缺失，直接 COPY 会构建失败。这里缺失时生成脱敏占位，
+# 保证 COPY 成功；需要真实模拟数据时自行放置 data/mock.json（不覆盖已有文件）。
+if [ ! -f "$PROJECT_ROOT/data/mock.json" ]; then
+  printf '\033[1;31m[prebuild] WARNING:\033[0m data/mock.json 不存在，已生成脱敏占位（模拟接口返回空数据）\n'
+  printf '{"code":0,"data":[]}\n' > "$PROJECT_ROOT/data/mock.json"
+fi
+echo ""
+
 # ---- Docker build args (ARG, not ENV — 不写入最终镜像) ----
 DOCKER_BUILD_ARGS=()
 if [[ -n "$HTTP_PROXY_VAL" || -n "$HTTPS_PROXY_VAL" ]]; then

@@ -148,6 +148,8 @@ COPY --chown=agent:agent prompts/ /app/prompts/
 RUN chmod 777 /app && chmod -R 777 /app/prompts
 
 # ---- 第2类静态资源（镜像内，不依赖宿主机挂载） ----
+# mock.json 为模拟数据，打进镜像。该文件不在 git 中（.gitignore 忽略），
+# 构建前由 build.sh 兜底：缺失时生成脱敏占位，保证本 COPY 一定成功。
 COPY --chown=agent:agent data/cfg.csv.template data/mock.json /app/assets/
 
 # ---- 运行时工作目录（第3类：tasks/ + claude-config/，纯容器内 ephemeral） ----
