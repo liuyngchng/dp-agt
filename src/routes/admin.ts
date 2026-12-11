@@ -33,7 +33,7 @@ import { syncMemoryToRunners } from '../services/memory-sync.js';
 import { xmindToMarkdown } from '../services/xmind.js';
 import { validateExportRange, createExportJob } from '../services/task-export.js';
 import { syncInterfacesFromPrompts } from '../store.js';import type { Config } from '../config.js';
-import type { TaskLog } from '../types.js';
+import type { Session, TaskLog } from '../types.js';
 
 const log = getLogger();
 
@@ -276,9 +276,25 @@ export function createAdminRouter(cfg: Config): Router {
   // ---- 任务监控 ----
 
   router.get('/admin/tasks', (req: Request, res: Response) => {
+    const taskIdQ = typeof req.query.task_id === 'string' ? req.query.task_id.trim() : '';
     const page = Math.max(1, parseInt(String(req.query.page), 10) || 1);
     const pageSize = Math.min(parseInt(String(req.query.page_size), 10) || 10, 100);
-    const { items, total } = taskLogsStore.listPaged((page - 1) * pageSize, pageSize);
+
+    let items: TaskLog[] = [];
+    let total = 0;
+    if (taskIdQ) {
+      // task_id 全局唯一，精确查询，只取一条
+      const task = taskLogsStore.getLightByTaskId(taskIdQ);
+      if (task) {
+        items = [task];
+        total = 1;
+      }
+    } else {
+      const paged = taskLogsStore.listPaged((page - 1) * pageSize, pageSize);
+      items = paged.items;
+      total = paged.total;
+    }
+
     const displayField = configStore.get('sys.display_field') ?? cfg.sys.display_field ?? '';
     res.json({ code: 0, data: {
       total,
@@ -465,9 +481,27 @@ export function createAdminRouter(cfg: Config): Router {
   router.use('/admin/sessions', adminOnlyMiddleware);
 
   router.get('/admin/sessions', (req: Request, res: Response) => {
+    const taskIdQ = typeof req.query.task_id === 'string' ? req.query.task_id.trim() : '';
     const page = Math.max(1, parseInt(String(req.query.page), 10) || 1);
     const pageSize = Math.min(parseInt(String(req.query.page_size), 10) || 10, 100);
-    const { items, total } = sessionsStore.listPaged((page - 1) * pageSize, pageSize);
+
+    let items: Session[] = [];
+    let total = 0;
+    if (taskIdQ) {
+      // 会话表无 task_id，需经 task_logs 中转：task_id → session_id → session。
+      // 排队中的任务 session_id 尚未写入，查不到属正常（返回空）。
+      const task = taskLogsStore.getLightByTaskId(taskIdQ);
+      const session = task?.session_id ? sessionsStore.get(task.session_id) : undefined;
+      if (session) {
+        items = [session];
+        total = 1;
+      }
+    } else {
+      const paged = sessionsStore.listPaged((page - 1) * pageSize, pageSize);
+      items = paged.items;
+      total = paged.total;
+    }
+
     res.json({ code: 0, data: { total, page, page_size: pageSize, items } });
   });
 

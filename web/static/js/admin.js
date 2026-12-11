@@ -897,13 +897,24 @@ let _tasksDisplayField = '';
 
 async function loadTasks(page = 1) {
     _tasksPage = page;
-    const res = await fetch(API + '/tasks?page=' + page + '&page_size=' + TASKS_PAGE_SIZE);
+    const taskId = (document.getElementById('tasksTaskId')?.value || '').trim();
+    const params = new URLSearchParams();
+    params.set('page', page);
+    params.set('page_size', TASKS_PAGE_SIZE);
+    if (taskId) params.set('task_id', taskId);
+    const res = await fetch(API + '/tasks?' + params.toString());
     const json = await res.json();
     const data = json.data || {};
     const list = Array.isArray(data.items) ? data.items : [];
     _tasksTotal = data.total || 0;
     _tasksDisplayField = data.display_field || '';
     renderTasksPage(list);
+}
+
+function resetTaskFilter() {
+    const input = document.getElementById('tasksTaskId');
+    if (input) input.value = '';
+    loadTasks(1);
 }
 
 // 按当前 display_field 是否配置，动态渲染表头（未配置时隐藏「标题」列）
@@ -958,6 +969,9 @@ function renderTasksPage(list) {
         </tr>
         <tr class="row-detail" id="${rid}" style="display:none;">
             <td colspan="${colCount}" style="padding:4px 12px 8px;font-size:0.82rem;color:#555;user-select:text;">
+                <div style="margin-bottom:6px;word-break:break-all;">
+                    <span class="audit-info-label">Title:</span> <span>${escHtml(title)}</span>
+                </div>
                 <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
                     <span><span class="audit-info-label">Task ID:</span> ${taskId}</span>
                     <span><span class="audit-info-label">创建时间:</span> ${fmtTs(t.created_at)}</span>
@@ -2138,7 +2152,12 @@ async function loadSessions(page = 1) {
     if (!tbody) return;
     tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#999;padding:24px;">加载中...</td></tr>';
     try {
-        const r = await fetch(API + '/sessions?page=' + page + '&page_size=' + SESSIONS_PAGE_SIZE);
+        const taskId = (document.getElementById('sessionsTaskId')?.value || '').trim();
+        const params = new URLSearchParams();
+        params.set('page', page);
+        params.set('page_size', SESSIONS_PAGE_SIZE);
+        if (taskId) params.set('task_id', taskId);
+        const r = await fetch(API + '/sessions?' + params.toString());
         const j = await r.json();
         const data = j.data || {};
         const list = Array.isArray(data.items) ? data.items : [];
@@ -2148,6 +2167,12 @@ async function loadSessions(page = 1) {
         tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#e53e3e;padding:24px;">加载失败</td></tr>';
         document.getElementById('sessionsPager').innerHTML = '';
     }
+}
+
+function resetSessionFilter() {
+    const input = document.getElementById('sessionsTaskId');
+    if (input) input.value = '';
+    loadSessions(1);
 }
 
 function renderSessionsPage(list) {
