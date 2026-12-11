@@ -63,6 +63,23 @@ msg()  { printf '\n\033[1;32m[deploy]\033[0m %s\n' "$*"; }
 warn() { printf '\n\033[1;33m[deploy]\033[0m %s\n' "$*"; }
 die()  { printf '\n\033[1;31m[deploy]\033[0m %s\n' "$*" >&2; exit 1; }
 
+# 统一 compose 入口：优先用 `docker compose`（Docker Compose v2 插件），
+# 无插件时回退到独立 `docker-compose`。当前环境（如 WSL2 Ubuntu 用 apt 装的
+# docker-compose-plugin）只装了插件、没有 `docker-compose` 二进制，直接调会
+# command not found，且因为脚本 set -e，静默退出导致 `up control` 无输出。
+docker_compose() {
+  if docker compose version >/dev/null 2>&1; then
+    docker compose "$@"
+  elif command -v docker-compose >/dev/null 2>&1; then
+    docker-compose "$@"
+  else
+    die "未找到 docker compose：既没有 `docker compose`（v2 插件），也没有 `docker-compose`（v1 独立命令）。
+  安装方法（任选其一）：
+    Ubuntu/Debian:  sudo apt install docker-compose-plugin
+    通用（官网脚本）: 见 https://docs.docker.com/compose/install/linux/"
+  fi
+}
+
 pkg_version() {
   node -e "process.stdout.write(require('./package.json').version)" 2>/dev/null || echo "0.1.0"
 }
@@ -146,7 +163,7 @@ ensure_llm_net() {
 ensure_bind_dirs() {
   local compose_file="$1"
 
-  docker-compose -f "$compose_file" config 2>/dev/null \
+  docker_compose -f "$compose_file" config 2>/dev/null \
     | awk '/source:/{sub(/^[ \t]*source:[ \t]*/, ""); print}' \
     | while IFS= read -r src; do
         [ -z "$src" ] && continue
@@ -172,7 +189,7 @@ remove_stale_container() {
   local role="$2"
   [ "$role" = "control" ] || return 0
   local cname
-  cname=$(docker-compose -f "$compose_file" config 2>/dev/null | awk '/container_name:/{print $2; exit}')
+  cname=$(docker_compose -f "$compose_file" config 2>/dev/null | awk '/container_name:/{print $2; exit}')
   [ -z "$cname" ] && return 0
   if docker ps -aq -f "name=^/${cname}$" | grep -q .; then
     warn "检测到同名旧容器 $cname，先停止并移除（单点 control 直接重建）"
@@ -236,7 +253,7 @@ cmd_up() {
   ensure_llm_net
   ensure_bind_dirs "$compose_file"
   remove_stale_container "$compose_file" "$role"
-  docker-compose -f "$compose_file" up -d
+  docker_compose -f "$compose_file" up -d
 
   case "$role" in
     control)
@@ -270,7 +287,7 @@ cmd_down() {
   export RUNNER_PORT="${RUNNER_PORT:-21001}"
 
   msg "停止并移除 $role 容器"
-  docker-compose -f "$compose_file" down
+  docker_compose -f "$compose_file" down
 }
 
 cmd_restart() {
@@ -284,7 +301,7 @@ cmd_restart() {
   export RUNNER_PORT="${RUNNER_PORT:-21001}"
 
   msg "重启 $role"
-  docker-compose -f "$compose_file" restart
+  docker_compose -f "$compose_file" restart
 }
 
 cmd_logs() {
@@ -293,7 +310,7 @@ cmd_logs() {
   local compose_file
   compose_file=$(resolve_compose "$role")
   load_env
-  docker-compose -f "$compose_file" logs -f --tail=100
+  docker_compose -f "$compose_file" logs -f --tail=100
 }
 
 cmd_ps() {
@@ -304,7 +321,7 @@ cmd_ps() {
     for f in build/compose.control.yml build/compose.runner.yml; do
       if [ -f "$f" ]; then
         echo "=== $f ==="
-        docker-compose -f "$f" ps 2>/dev/null || echo "  (未运行)"
+        docker_compose -f "$f" ps 2>/dev/null || echo "  (未运行)"
         found=true
       fi
     done
@@ -312,7 +329,7 @@ cmd_ps() {
   else
     local compose_file
     compose_file=$(resolve_compose "$role")
-    docker-compose -f "$compose_file" ps
+    docker_compose -f "$compose_file" ps
   fi
 }
 
