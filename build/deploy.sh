@@ -104,6 +104,12 @@ require_image() {
   fi
 }
 
+# control 依赖 data/cfg.yml（llm.base_url、runner.addresses 等），缺失则直接报错，
+# 避免起一个注定启动失败的容器。runner 纯靠环境变量运行，无需该文件。
+require_cfg() {
+  [ -f "data/cfg.yml" ] || die "缺少 data/cfg.yml：control 启动必须依赖该文件（llm.base_url、runner.addresses 等）。请参照 data/cfg.yml.template 创建。"
+}
+
 resolve_compose() {
   local role="$1"
   case "$role" in
@@ -260,6 +266,7 @@ cmd_up() {
   load_env
   require_token
   require_image
+  [ "$role" = "control" ] && require_cfg
 
   export HOST_UID="${HOST_UID:-$(id -u)}"
   export HOST_GID="${HOST_GID:-$(id -g)}"
