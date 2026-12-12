@@ -12,11 +12,20 @@
 
 {{section:wps:doc.renew_file_url_api}}
 
-## 文档解析服务
+## 文档解析服务[`doc-util`]
 
-如果需要获取文档的文本内容，可使用文档解析服务`doc-util`，可从 `PDF` ， `DOCX` ， `DOC`（旧版 Word），`.PNG` ，`.JPG` ，`.JPEG` `.BMP` `.GIF` `.TIFF` `.TIF` `.WEBP` 这些格式的文件中提取文本内容以及印章内容（注意，如果需要精确的印章信息，请使用 `seal-util` 服务）。
+如果需要获取文档的纯文本内容，可使用文档解析服务`doc-util`，支持从以下格式文件中提取文本及印章信息。
 
-`PDF` ， `DOCX` ， `DOC`（旧版 Word）的文字版和扫描版均支持， 调用方式如下所示。
+**注意**：本服务仅提供轻量级印章提取，若需精确的印章信息，请使用印章识别服务 `seal-util` 服务进一步查证。
+
+| 类别 | 格式 | 说明 |
+|---|---|---|
+| 文档 | `PDF` | 文字版和扫描版均支持 |
+| 文档 | `DOCX` | 文字版和扫描版均支持 |
+| 文档 | `DOC`（旧版 Word） | 文字版和扫描版均支持 |
+| 位图 | `PNG`、`JPG`、`JPEG`、`BMP`、`GIF`、`TIFF/TIF`、`WebP` | 图片格式 |
+
+调用方式如下所示。
 
 ```bash
 curl -s -k --noproxy '*' -w'\n' -X POST "${DP_DOC_DOC_UTIL_URL}/extract/txt" \
@@ -25,7 +34,7 @@ curl -s -k --noproxy '*' -w'\n' -X POST "${DP_DOC_DOC_UTIL_URL}/extract/txt" \
 
 返回 `JSON` 数据内容说明如下:
 - `text`: 提取的全部文本；
-- `has_seal`: 检测到印章 （true：有印章；false：无印章)；
+- `has_seal`: 是否存在印章 （true：有印章；false：无印章)；
 - `seal_text`: 印章文字列表，如 ["XX科技有限公司", "财务专用章"]；
 - `ocr_confidence`: OCR 置信度 0.0–1.0 (1.0=纯文字提取，无需 OCR)
 
@@ -40,9 +49,26 @@ curl -s -k --noproxy '*' -w'\n' -X POST "${DP_DOC_DOC_UTIL_URL}/extract/txt" \
 - 用 `--noproxy '*'` 绕过代理直连；
 - 文件大小上限 64 MB
 
-## 印章识别服务
+## 印章识别服务[`seal-util`]
 
-如需更精确地识别文档中的印章文字（尤其蓝色/黑色章、椭圆章、模糊章等 `doc-util` 印章字段识别不佳的场景），可使用独立的印章识别服务 `seal-util`（基于 `GLM-OCR` 视觉模型，CPU 部署），接收整页文档或图片，自动定位红色印章并识别环形/中心文字。
+本服务可精确地识别文档中的印章文字（尤其蓝色/黑色章、椭圆章、模糊章等 `doc-util` 印章字段识别不佳的场景），接收整页文档或图片，自动定位圆形/椭圆印章（不限颜色），并可识别环形/中心文字。
+
+### 支持的输入
+
+| 类别 | 格式 | 说明 |
+|---|---|---|
+| 位图 | `PNG`、`JPEG/JPG`、`BMP`、`GIF`、`TIFF/TIF`、`WebP` | 推荐 `PNG / JPEG` |
+| 其他位图 | `ICO`、`PPM/PGM`、`TGA`、`PCX` 等 | 以镜像内 Pillow 版本为准 |
+| 文档 | `PDF` | 仅识别第一页（首页），按 200 `DPI` 渲染 |
+
+- 图片按文件头嗅探识别，与扩展名无关；彩色 / 灰度 / 带透明通道（`RGBA`）均可。
+- 输入方式：`multipart/form-data` 字段 `file`；或 `application/json` 的 `image` 字段（纯` base64`、`data:image/...;base64,...`、或服务器本地路径）。
+- 请求体上限 64 MB。
+
+### 不支持
+
+- 远程 URL（服务离线运行，只能传文件或 base64，不能传 `http(s)://` 地址）
+- `SVG`（需额外渲染器）
 
 调用方式如下所示。
 
@@ -69,7 +95,7 @@ curl -s -k --noproxy '*' -w'\n' -X POST "${DP_DOC_SEAL_UTIL_URL}/parse" \
 - `PDF` 仅识别首页；支持图片与 `PDF`，`file` 为 multipart 文件字段
 - 若 `${DP_DOC_SEAL_UTIL_URL}` 未配置，回退使用「文档解析服务」返回的 `seal_text` 字段
 
-## 文档格式转换（`.doc` → `.docx`）
+## 文档格式转换服务[`doc-util`]
 
 同一个 `doc-util` 服务提供 `.doc`（旧版 Word，`OLE2` 格式）转 `.docx` 的能力，用于把正文提交到仅接受 `.docx` 的服务（如 rdCLI 审稿）之前做格式转换，调用方式如下所示。
 
