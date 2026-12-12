@@ -10,13 +10,13 @@
 - `dist/` 改动：替换后需重启容器生效（`./build/deploy.sh restart <role>`）。
 - `data/`：运行时数据目录，由 `deploy.sh up` 自动创建，**不要**手工清空。
 
-### 首次部署（完整交付）
+### 首次部署（完整交付，含镜像）
 
 在开发机上构建并导出完整交付物：
 
 ```bash
 ./build/build.sh            # 构建镜像
-./build/delivery.sh         # 导出镜像 + 部署包（含 web/ dist/）
+./build/delivery.sh image   # 导出镜像 + 部署包（含 web/ dist/）
 ```
 
 产物（在项目根目录）：
@@ -24,33 +24,34 @@
 - `dp-agt.<版本>.<时间戳>.tar.gz` —— 完整镜像归档
 - `dp-agt-deploy-config.<版本>.<时间戳>.tar.gz` —— 部署包（脚本 + 配置 + web/ dist/）
 
-把两个包都拷到服务器，解压后按下面「启动服务」部署。
+把两个包都拷到服务器，`docker load` 导入镜像，解压部署包后按下面「启动服务」部署。
 
 ### 日常更新（增量交付，不重发镜像）
 
-开发机上构建后只打增量包：
+开发机上构建后打包部署文件（默认模式，不导出镜像）：
 
 ```bash
 ./build/build.sh              # 可选，会刷新 dist/
-./build/delivery.sh overlay   # 只打 web/ + dist/ 小包
+./build/delivery.sh           # 默认：只打部署包（脚本+配置+web/dist）
 ```
 
 产物：
 
-- `dp-agt-overlay.<版本>.<时间戳>.tar.gz`
+- `dp-agt-deploy-config.<版本>.<时间戳>.tar.gz`
 
 拷到服务器，在项目根目录解压覆盖：
 
 ```bash
-tar -xzf dp-agt-overlay.<版本>.<时间戳>.tar.gz -C /项目目录/
+tar -xzf dp-agt-deploy-config.<版本>.<时间戳>.tar.gz -C /项目目录/
 ```
 
 - 只有前端改动：刷新浏览器即可。
-- 有 dist 改动：`./build/deploy.sh restart control` / `runner` 重启对应容器。
+- 有 dist 或脚本改动：`./build/deploy.sh restart control` / `runner` 重启对应容器。
 
 > ⚠️ `deploy.sh up` 会强制检查 `web/`、`dist/` 目录存在且非空，缺失直接报错退出，
 > 防止 bind mount 用空目录（或镜像内旧内容）静默顶掉、导致版本错乱。
-> 只有改 `package.json` 依赖、Node 版本、系统包或 `Dockerfile` 时才需要重新走完整交付。
+> 只有改 `package.json` 依赖、Node 版本、系统包或 `Dockerfile` 时才需要重新
+> `./build/build.sh` + `./build/delivery.sh image` 走完整交付。
 
 ---
 
