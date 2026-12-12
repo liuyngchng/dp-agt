@@ -968,7 +968,8 @@ function renderTasksPage(list) {
             <td class="col-action">${viewBtn}</td>
         </tr>
         <tr class="row-detail" id="${rid}" style="display:none;">
-            <td colspan="${colCount}" style="padding:4px 12px 8px;font-size:0.82rem;color:#555;user-select:text;">
+            <td class="col-seq"></td>
+            <td colspan="${colCount - 1}" style="padding:4px 12px 8px;font-size:0.82rem;color:#555;user-select:text;">
                 <div style="margin-bottom:6px;word-break:break-all;">
                     <span class="audit-info-label">Title:</span> <span>${escHtml(title)}</span>
                 </div>
@@ -2124,7 +2125,8 @@ function renderAuditPage(list) {
             <td class="col-action"><button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="viewAuditDetail('${taskId}')" title="时间线"><i class="fas fa-history"></i></button></td>
         </tr>
         <tr class="row-detail" id="${rid}" style="display:none;">
-            <td colspan="${colCount}" style="padding:4px 12px 8px;font-size:0.82rem;color:#555;user-select:text;">
+            <td class="col-seq"></td>
+            <td colspan="${colCount - 1}" style="padding:4px 12px 8px;font-size:0.82rem;color:#555;user-select:text;">
                 <span class="audit-info-label">Task ID:</span> <code style="font-size:0.82rem;">${taskId}</code>
             </td>
         </tr>`;
