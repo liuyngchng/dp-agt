@@ -44,6 +44,10 @@ sys:
   # 同一 linkid 的 session 最长复用天数（自创建起），超过后新建会话
   session_max_age_days: 7
 
+  # 会话闲置（自最后活动 updated_at 起算）超过该天数后自动关闭（status → closed，不可 resume）
+  # 记录与工作目录仍保留到 retention_days 才物理清理；0 = 不启用闲置关闭
+  session_idle_days: 7
+
 # ---- LLM 适配器配置（必填，指向 Anthropic 协议兼容网关） ----
 # 本服务通过网关调用 LLM，base_url 留空则启动时报错退出。
 llm:

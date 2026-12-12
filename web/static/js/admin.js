@@ -279,8 +279,7 @@ function fmtAgeMs(ageMs) {
     return Math.floor(ageMs / 3600000) + ' 小时前';
 }
 
-function statusDot(up, title) {
-    const color = up ? '#2e7d32' : '#c62828';
+function statusDot(color, title) {
     return '<span class="monitor-dot" style="background:' + color + ';" title="' + escHtml(title) + '"></span>';
 }
 
@@ -349,8 +348,11 @@ async function loadMonitor() {
                 ? '<td class="col-num" style="color:#c62828;font-weight:600;" title="控制面配置 capacity=' + r.capacity
                     + '，runner 实际 RUNNER_MAX_CONCURRENT=' + r.reported_capacity + '，二者不一致，请对齐">⚠ ' + r.capacity + '</td>'
                 : '<td class="col-num">' + r.capacity + '</td>';
+            // 状态点：离线=红，在线但心跳超时=黄，在线=绿；hover 显示文字说明
+            const dotColor = !up ? '#c62828' : (stale ? '#f9a825' : '#2e7d32');
+            const dotTitle = !up ? '离线' : (stale ? '在线（心跳超时）' : '在线');
             html += '<tr>'
-                + '<td class="col-status">' + statusDot(up, up ? '在线' : '离线') + ' ' + (up ? '在线' : '<span style="color:#c62828;">离线</span>') + '</td>'
+                + '<td class="col-status">' + statusDot(dotColor, dotTitle) + '</td>'
                 + '<td class="col-node"><span class="node-name" title="' + escHtml(r.name + ' — ' + r.addr) + '">' + escHtml(r.name) + '</span></td>'
                 + capCell
                 + '<td class="col-num">' + r.running_count + '</td>'
@@ -2252,7 +2254,7 @@ function renderSessionsPage(list) {
         return `<tr>
             <td class="col-seq">${start + i + 1}</td>
             <td><span style="font-family:monospace;font-size:0.82rem;">${escHtml(sid)}</span></td>
-            <td>${isActive ? '<span class="badge badge-processing">活跃</span>' : '<span class="badge badge-cancelled">关闭</span>'}</td>
+            <td>${isActive ? statusDot('#2e7d32', '活跃') : statusDot('#9e9e9e', '关闭')}</td>
             <td class="col-date">${fmtTs(s.created_at)}</td>
             <td class="col-date">${fmtTs(s.updated_at)}</td>
             <td class="col-action" style="width:140px;">
@@ -2336,8 +2338,8 @@ function renderSessionFileTree(node, prefix) {
     });
     node.files.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach((f) => {
         const icon = fileIconForName(f.name);
-        const isMd = f.name.toLowerCase().endsWith('.md');
-        const previewBtn = isMd
+        const previewable = isPreviewableFileName(f.name);
+        const previewBtn = previewable
             ? '<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="previewSessionFile(\'' + escJs(f.relPath) + '\')" title="预览" style="flex-shrink:0;"><i class="fas fa-eye"></i></button>'
             : '<button class="cfg-btn-sm cfg-btn-icon" style="visibility:hidden;flex-shrink:0;pointer-events:none;" tabindex="-1"><i class="fas fa-eye"></i></button>';
         html +=
@@ -2376,6 +2378,22 @@ function fileIconForName(name) {
     return '<i class="fas fa-file" style="color:#90a4ae;flex-shrink:0;"></i>';
 }
 
+// 与后端 file-preview.ts 保持一致的可预览扩展名（图片 + 文本）
+const SESSION_PREVIEW_TEXT_EXTS = new Set([
+    'md','txt','json','yml','yaml','log','csv','tsv',
+    'html','htm','xml','js','ts','jsx','tsx','css','scss','less',
+    'sh','bat','py','java','c','cpp','h','go','rs','sql',
+    'toml','ini','env','conf','properties',
+]);
+const SESSION_PREVIEW_IMAGE_EXTS = new Set(['png','jpg','jpeg','gif','webp','bmp','ico']);
+
+function isPreviewableFileName(name) {
+    const idx = name.lastIndexOf('.');
+    if (idx < 0 || idx === name.length - 1) return false;
+    const ext = name.slice(idx + 1).toLowerCase();
+    return SESSION_PREVIEW_IMAGE_EXTS.has(ext) || SESSION_PREVIEW_TEXT_EXTS.has(ext);
+}
+
 function formatFileSize(bytes) {
     if (bytes < 1024) return bytes + ' B';
     if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
@@ -2393,14 +2411,32 @@ async function previewSessionFile(relPath) {
     document.getElementById('sessionFilePreviewModal').classList.add('show');
     const contentEl = document.getElementById('sessionFilePreviewContent');
     const renderEl = document.getElementById('sessionFilePreviewRender');
-    contentEl.style.display = 'block';
+    const imageEl = document.getElementById('sessionFilePreviewImage');
+    const modeBtn = document.getElementById('sessionFilePreviewModeBtn');
+    contentEl.style.display = 'none';
     renderEl.style.display = 'none';
+    if (imageEl) imageEl.style.display = 'none';
+    if (modeBtn) modeBtn.style.display = 'none';
     contentEl.textContent = '加载中...';
+    contentEl.style.display = 'block';
     try {
         const r = await fetch(API + '/sessions/' + encodeURIComponent(_sessionFilesSessionId) + '/file-content?path=' + encodeURIComponent(relPath));
         const j = await r.json();
         if (j.code === 0) {
-            bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', btnId: 'sessionFilePreviewModeBtn', raw: j.data.content || '' });
+            const kind = j.data && j.data.kind;
+            if (kind === 'image') {
+                // 图片：内联 <img>，可滚动缩放查看
+                contentEl.style.display = 'none';
+                if (modeBtn) modeBtn.style.display = 'none';
+                if (imageEl) {
+                    imageEl.innerHTML = '<img src="' + escHtml(j.data.content || '') + '" alt="' + escHtml(relPath) + '" style="max-width:100%;max-height:none;background:repeating-conic-gradient(#f0f0f0 0 25%, #fff 0 50%) 0 0/20px 20px;border-radius:6px;">';
+                    imageEl.style.display = 'block';
+                }
+            } else {
+                // 文本类（含 .md）：渲染/源码切换沿用 bindMdMode
+                if (modeBtn) modeBtn.style.display = '';
+                bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', btnId: 'sessionFilePreviewModeBtn', raw: j.data.content || '' });
+            }
         } else {
             bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', btnId: 'sessionFilePreviewModeBtn', raw: '无法预览: ' + (j.message || '未知错误') });
         }

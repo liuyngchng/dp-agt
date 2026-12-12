@@ -136,6 +136,15 @@ if [ "$EXPORT_IMAGE" = true ]; then
   ls -lh "$TAR_GZ_FILE"
 fi
 
+# 打包前先刷新 dist/（src 改动 → dist/index.js + dist/runner.js），
+# 避免把旧的构建产物打进部署包。npm 自定义脚本需带 run。
+echo ""
+echo "=== 构建 dist（npm run build:all） ==="
+if ! npm run build:all; then
+  echo "ERROR: npm run build:all 失败，已中止打包" >&2
+  exit 1
+fi
+
 # 无论哪种模式都打部署包
 build_deploy_config_pkg
 

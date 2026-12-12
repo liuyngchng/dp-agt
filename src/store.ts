@@ -667,6 +667,18 @@ export const sessionsStore = {
       "UPDATE sessions SET status = 'closed', updated_at = ?, updated_ts = ? WHERE session_id = ?"
     ).run(now, ts, sessionId).changes > 0;
   },
+  /** 关闭已闲置超过 idleDays 天（自 updated_ts 起算）仍为 active 的会话。返回关闭的会话列表。
+   *  注意：仅改 status，不动 updated_at/updated_ts，避免重置 retention 时钟（保留到 retention_days 再按最后活动时间清理）。 */
+  closeIdle(idleDays: number): Session[] {
+    const cutoffMs = nowTs() - idleDays * 24 * 3600 * 1000;
+    const expired = db.prepare(
+      "SELECT * FROM sessions WHERE status = 'active' AND updated_ts < ?"
+    ).all(cutoffMs) as Session[];
+    if (expired.length > 0) {
+      db.prepare("UPDATE sessions SET status = 'closed' WHERE status = 'active' AND updated_ts < ?").run(cutoffMs);
+    }
+    return expired;
+  },
   // 有新任务命中该 session 时刷新「更新时间」（保持 status 为 active），并累计复用次数
   touch(sessionId: string): boolean {
     const now = nowReadable();

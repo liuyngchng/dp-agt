@@ -210,6 +210,14 @@ async function cleanupExpiredTasks() {
       log.warn({ error: String(err) }, 'export_jobs_cleanup_error');
     }
 
+    // 关闭已闲置超时的会话（status → closed，不再可 resume；记录/工作目录仍保留到 retention 清理）
+    if (cfg.sys.session_idle_days > 0) {
+      const idleClosed = sessionsStore.closeIdle(cfg.sys.session_idle_days);
+      if (idleClosed.length > 0) {
+        log.info({ idleClosedCount: idleClosed.length, idleDays: cfg.sys.session_idle_days }, 'session_idle_close_done');
+      }
+    }
+
     // 清理过期 session（超过 retentionDays 未见新提交）
     const expiredSessions = sessionsStore.deleteExpired(retentionDays);
     if (expiredSessions.length > 0) {

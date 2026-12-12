@@ -24,6 +24,7 @@ import { mkdir } from 'node:fs/promises';
 import { existsSync as exists, readdirSync, statSync, lstatSync, createReadStream, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
 import { sanitizeDirName } from '../services/sdk-core.js';
+import { previewKindForName, IMAGE_MIME } from '../services/file-preview.js';
 import { nowReadable } from '../time.js';
 import type { RunRequest, RunnerStatusInfo } from '../types.js';
 
@@ -266,9 +267,21 @@ app.get('/session/:session_id/file-content', (req: Request, res: Response) => {
     res.status(413).json({ code: 1001, message: '文件过大，请使用下载' });
     return;
   }
+  const base = fullPath.split('/').pop() || '';
+  const kind = previewKindForName(base);
+  if (!kind) {
+    res.status(415).json({ code: 1001, message: '该文件类型不支持预览' });
+    return;
+  }
+  if (kind === 'image') {
+    const mime = IMAGE_MIME[base.slice(base.lastIndexOf('.') + 1).toLowerCase()] || 'application/octet-stream';
+    const buf = readFileSync(fullPath);
+    res.json({ code: 0, data: { path: relPath, size: st.size, kind, mime, content: `data:${mime};base64,${buf.toString('base64')}` } });
+    return;
+  }
   try {
     const content = readFileSync(fullPath, 'utf8');
-    res.json({ code: 0, data: { path: relPath, size: st.size, content } });
+    res.json({ code: 0, data: { path: relPath, size: st.size, kind, content } });
   } catch {
     res.status(415).json({ code: 1001, message: '无法读取为文本文件' });
   }

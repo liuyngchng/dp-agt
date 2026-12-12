@@ -25,6 +25,7 @@ interface CfgFile {
     display_field?: string;
     session_max_resume?: number;
     session_max_age_days?: number;
+    session_idle_days?: number;
   };
   llm?: {
     base_url?: string;
@@ -74,6 +75,7 @@ export interface Config {
     display_field: string;
     session_max_resume: number;
     session_max_age_days: number;
+    session_idle_days: number;
   };
   llm: {
     base_url: string;
@@ -184,6 +186,9 @@ export function loadConfig(): Config {
       session_max_resume: envInt('SESSION_MAX_RESUME', y.session_max_resume ?? 10),
       // 同一 session 分组最长复用天数（自创建起），超过后新建会话
       session_max_age_days: envInt('SESSION_MAX_AGE_DAYS', y.session_max_age_days ?? 7),
+      // 会话闲置（自最后活动 updated_ts 起算）超过该天数后自动关闭，不再可 resume；
+      // 记录与工作目录仍保留到 retention_days 才清理。
+      session_idle_days: envInt('SESSION_IDLE_DAYS', y.session_idle_days ?? 7),
     },
     llm: {
       base_url: llmBaseUrl,

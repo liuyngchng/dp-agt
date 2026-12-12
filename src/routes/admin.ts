@@ -31,6 +31,7 @@ import { buildEnv, buildClaudeMd, sanitizeDirName } from '../services/sdk-runner
 import { listMemories, getMemory, saveMemory, deleteMemory, clearAllMemories, ensureMemoryDir } from '../services/memory-store.js';
 import { syncMemoryToRunners } from '../services/memory-sync.js';
 import { xmindToMarkdown } from '../services/xmind.js';
+import { previewKindForName, IMAGE_MIME } from '../services/file-preview.js';
 import { validateExportRange, createExportJob } from '../services/task-export.js';
 import { syncInterfacesFromPrompts } from '../store.js';import type { Config } from '../config.js';
 import type { Session, TaskLog } from '../types.js';
@@ -600,7 +601,7 @@ export function createAdminRouter(cfg: Config): Router {
     res.json({ code: 0, data: { workDir, files: entries } });
   });
 
-  /** 读取工作目录下的文件内容（仅 .md/.txt/.json/.yml/.yaml 等文本类文件返回 JSON 供预览） */
+  /** 读取工作目录下的文件内容（图片以 data URL 返回，文本类文件返回 JSON 供预览） */
   router.get('/admin/sessions/:session_id/file-content', async (req: Request, res: Response) => {
     const { session_id } = req.params;
     const relPath = req.query.path as string | undefined;
@@ -648,9 +649,26 @@ export function createAdminRouter(cfg: Config): Router {
       return;
     }
 
+    const base = fullPath.split(sep).pop() || '';
+    const kind = previewKindForName(base);
+    if (!kind) {
+      res.status(415).json({ code: 1001, message: '该文件类型不支持预览' });
+      return;
+    }
+
+    if (kind === 'image') {
+      // 图片：以 base64 data URL 返回，前端用 <img> 内联展示
+      const mime = IMAGE_MIME[base.slice(base.lastIndexOf('.') + 1).toLowerCase()] || 'application/octet-stream';
+      const buf = readFileSync(fullPath);
+      const dataUrl = `data:${mime};base64,${buf.toString('base64')}`;
+      res.json({ code: 0, data: { path: relPath, size: st.size, kind, mime, content: dataUrl } });
+      return;
+    }
+
+    // 文本：仍按 utf8 读取
     try {
       const content = readFileSync(fullPath, 'utf8');
-      res.json({ code: 0, data: { path: relPath, size: st.size, content } });
+      res.json({ code: 0, data: { path: relPath, size: st.size, kind, content } });
     } catch {
       // 可能是二进制文件
       res.status(415).json({ code: 1001, message: '无法读取为文本文件' });
