@@ -14,7 +14,7 @@
 
 ## 文档解析服务
 
-如果需要获取文档的文本内容，可使用文档解析服务`doc-util`，可从 `PDF` ， `DOCX` ， `DOC`（旧版 Word），`.PNG` ，`.JPG` ，`.JPEG` `.BMP` `.GIF` `.TIFF` `.TIF` `.WEBP` 这些格式的文件中提取文本内容以及印章内容。
+如果需要获取文档的文本内容，可使用文档解析服务`doc-util`，可从 `PDF` ， `DOCX` ， `DOC`（旧版 Word），`.PNG` ，`.JPG` ，`.JPEG` `.BMP` `.GIF` `.TIFF` `.TIF` `.WEBP` 这些格式的文件中提取文本内容以及印章内容（注意，如果需要精确的印章信息，请使用 `seal-util` 服务）。
 
 `PDF` ， `DOCX` ， `DOC`（旧版 Word）的文字版和扫描版均支持， 调用方式如下所示。
 
