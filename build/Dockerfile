@@ -63,13 +63,13 @@ ENV LANG=C.UTF-8 \
 # （magic bytes），十六进制查看，以及操作 zip 类格式（docx/xmind 本质是 zip）。
 # 注：PDF 文本/页数解析一律走 doc-util 接口（支持扫描版 OCR），故不装 poppler-utils；
 #     临时脚本用镜像内已有的 node，故不装 python3。
+# 不装 git：本系统是文档流程处理，Agent 不做代码开发，无需版本控制命令。
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     file \
-    git \
     jq \
     ripgrep \
     sqlite3 \
@@ -136,10 +136,11 @@ ENV PATH=/home/agent/.local/bin:/usr/local/bin:/usr/bin:/bin
 
 # ---- App ----
 WORKDIR /app
-COPY --chown=agent:agent --from=builder /build/dist/ /app/dist/
+# dist/ 与 web/ 不再打入镜像：两者由 compose/deploy.sh 的 bind mount 从宿主机
+# 挂载到 /app/dist、/app/web（deploy.sh up 会强制检查宿主机目录存在且非空）。
+# 镜像内只保留 node_modules / package.json / prompts / assets 等不随日常改动变化的内容。
 COPY --chown=agent:agent --from=builder /build/node_modules/ /app/node_modules/
 COPY --chown=agent:agent package.json tsconfig.json /app/
-COPY --chown=agent:agent web/ /app/web/
 COPY --chown=agent:agent prompts/ /app/prompts/
 
 # /app/prompts 会被模板上传接口 rmSync 后重建，且容器可能以任意 HOST_UID 运行

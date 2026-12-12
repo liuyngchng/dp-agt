@@ -54,6 +54,10 @@ services:
       RUNNER_TOKEN: ${RUNNER_TOKEN:?RUNNER_TOKEN 必须设置，请先 export RUNNER_TOKEN=xxx}
     volumes:
       - ../data:/app/data
+      # 增量发布：前端页面 / 后端编译产物从宿主机挂载，改文件无需重发整包镜像。
+      # 首次部署（目录为空）由 deploy.sh 从镜像拷贝初始内容，见 init_overlay_dirs。
+      - ../web:/app/web
+      - ../dist:/app/dist
     ports:
       - "${HOST_PORT:-20001}:20001"
     extra_hosts: *extra-hosts

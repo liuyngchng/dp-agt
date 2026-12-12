@@ -197,6 +197,41 @@ remove_stale_container() {
   fi
 }
 
+# 增量发布目录检查：web/ dist/ 等挂载目录在 compose 里指向宿主机 ../web ../dist，
+# 必须人工（或由 delivery.sh 完整包）预先放置，缺失则直接报错退出，防止用镜像内旧内容
+# 静默顶掉、导致版本错乱。control 需 web+dist，runner 仅需 dist。
+require_overlay_dirs() {
+  local compose_file="$1"
+
+  local mounts
+  mounts=$(docker_compose -f "$compose_file" config 2>/dev/null | awk '
+    /source:/ { src=$0; sub(/^[ \t]*source:[ \t]*/, "", src) }
+    /target:/ { tgt=$0; sub(/^[ \t]*target:[ \t]*/, "", tgt); if (src != "") { print src "\t" tgt; src="" } }
+  ')
+
+  local line src tgt missing=""
+  while IFS=$'\t' read -r src tgt; do
+    [[ -z "$src" || -z "$tgt" ]] && continue
+    case "$tgt" in
+      /app/web|/app/dist) ;;
+      *) continue ;;
+    esac
+    [[ "$src" == "$PROJ_ROOT"/* ]] || continue
+
+    if [[ ! -d "$src" ]] || [[ -z "$(ls -A "$src" 2>/dev/null)" ]]; then
+      missing+="  - $src  (容器内 $tgt)"$'\n'
+    else
+      chown -R "${HOST_UID}:${HOST_GID}" "$src" 2>/dev/null || true
+    fi
+  done <<< "$mounts"
+
+  if [[ -n "$missing" ]]; then
+    die "增量发布目录缺失或为空，请先解压完整交付包或 overlay 增量包后再部署：
+$missing
+  注：data/ 等运行时目录会自动创建，但 web/ dist/ 需人工放置，故意不自动初始化以避免误用旧版本内容。"
+  fi
+}
+
 # ── 子命令 ──────────────────────────────────────────────────────
 cmd_gen_token() {
   if [ -f "$ENV_FILE" ] && grep -q '^RUNNER_TOKEN=' "$ENV_FILE" 2>/dev/null; then
@@ -252,6 +287,7 @@ cmd_up() {
   msg "启动 $role (镜像 dp-agt:$IMAGE_TAG)"
   ensure_llm_net
   ensure_bind_dirs "$compose_file"
+  require_overlay_dirs "$compose_file"
   remove_stale_container "$compose_file" "$role"
   docker_compose -f "$compose_file" up -d
 

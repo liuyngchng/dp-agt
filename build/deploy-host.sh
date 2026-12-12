@@ -122,6 +122,34 @@ remove_stale_container() {
   fi
 }
 
+# 增量发布目录检查：web/ dist/ 挂载到宿主机后必须人工（或由 delivery.sh 完整包）
+# 预先放置，缺失直接报错退出，防止用镜像内旧内容静默顶掉、导致版本错乱。
+# control 需 web+dist，runner 仅需 dist（runner 不服务前端页面）。
+require_overlay_dirs() {
+  local role="$1"
+  local pairs
+  if [ "$role" = "control" ]; then
+    pairs=( "${PROJ_ROOT}/web" "${PROJ_ROOT}/dist" )
+  else
+    pairs=( "${PROJ_ROOT}/dist" )
+  fi
+
+  local src missing=""
+  for src in "${pairs[@]}"; do
+    if [[ ! -d "$src" ]] || [[ -z "$(ls -A "$src" 2>/dev/null)" ]]; then
+      missing+="  - $src"$'\n'
+    else
+      chown -R "${HOST_UID}:${HOST_GID}" "$src" 2>/dev/null || true
+    fi
+  done
+
+  if [[ -n "$missing" ]]; then
+    die "增量发布目录缺失或为空，请先解压完整交付包或 overlay 增量包后再部署：
+$missing
+  注：data/ 等运行时目录会自动创建，但 web/ dist/ 需人工放置，故意不自动初始化以避免误用旧版本内容。"
+  fi
+}
+
 # ── 子命令 ──────────────────────────────────────────────────────
 cmd_gen_token() {
   # 与 deploy.sh 共用同一份 data/.runner-env，避免两套脚本生成不一致的 token。
@@ -247,6 +275,7 @@ cmd_up() {
 
   ensure_bind_dirs "$role"
   ensure_telemetry_hosts
+  require_overlay_dirs "$role"
   remove_stale_container "$role"
 
   local host_ip
@@ -263,6 +292,8 @@ cmd_up() {
       -e DATA_DIR=/app/data \
       -e RUNNER_TOKEN="${RUNNER_TOKEN}" \
       -v "${PROJ_ROOT}/data:/app/data" \
+      -v "${PROJ_ROOT}/web:/app/web" \
+      -v "${PROJ_ROOT}/dist:/app/dist" \
       "dp-agt:${IMAGE_TAG}" \
       node dist/index.js
 
@@ -294,6 +325,7 @@ cmd_up() {
       -v "${PROJ_ROOT}/data/logs:/app/runtime/logs" \
       -v "${PROJ_ROOT}/data/claude-config:/app/runtime/claude-config" \
       -v "${PROJ_ROOT}/data/memory:/app/data/memory" \
+      -v "${PROJ_ROOT}/dist:/app/dist" \
       "dp-agt:${IMAGE_TAG}" \
       node dist/runner.js
 

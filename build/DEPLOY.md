@@ -1,19 +1,79 @@
-跨机器集群部署:
+# 部署说明
 
+## 发布与更新（重要）
+
+项目采用「基础镜像 + 增量挂载」的发布方式：镜像打包系统依赖与业务代码，
+`web/`（前端页面）与 `dist/`（后端编译产物）从宿主机挂载进容器，日常小改动
+只需替换这两个目录，**无需重发整包镜像**。
+
+- `web/` 改动：替换后刷新浏览器即生效。
+- `dist/` 改动：替换后需重启容器生效（`./build/deploy.sh restart <role>`）。
+- `data/`：运行时数据目录，由 `deploy.sh up` 自动创建，**不要**手工清空。
+
+### 首次部署（完整交付）
+
+在开发机上构建并导出完整交付物：
+
+```bash
+./build/build.sh            # 构建镜像
+./build/delivery.sh         # 导出镜像 + 部署包（含 web/ dist/）
+```
+
+产物（在项目根目录）：
+
+- `dp-agt.<版本>.<时间戳>.tar.gz` —— 完整镜像归档
+- `dp-agt-deploy-config.<版本>.<时间戳>.tar.gz` —— 部署包（脚本 + 配置 + web/ dist/）
+
+把两个包都拷到服务器，解压后按下面「启动服务」部署。
+
+### 日常更新（增量交付，不重发镜像）
+
+开发机上构建后只打增量包：
+
+```bash
+./build/build.sh              # 可选，会刷新 dist/
+./build/delivery.sh overlay   # 只打 web/ + dist/ 小包
+```
+
+产物：
+
+- `dp-agt-overlay.<版本>.<时间戳>.tar.gz`
+
+拷到服务器，在项目根目录解压覆盖：
+
+```bash
+tar -xzf dp-agt-overlay.<版本>.<时间戳>.tar.gz -C /项目目录/
+```
+
+- 只有前端改动：刷新浏览器即可。
+- 有 dist 改动：`./build/deploy.sh restart control` / `runner` 重启对应容器。
+
+> ⚠️ `deploy.sh up` 会强制检查 `web/`、`dist/` 目录存在且非空，缺失直接报错退出，
+> 防止 bind mount 用空目录（或镜像内旧内容）静默顶掉、导致版本错乱。
+> 只有改 `package.json` 依赖、Node 版本、系统包或 `Dockerfile` 时才需要重新走完整交付。
+
+---
+
+## 启动服务
+
+跨机器集群部署：
+
+```
   1. 生成 token:       ./build/deploy.sh gen-token
   2. 控制面服务器:      ./build/deploy.sh up control
   3. 每台 runner 服务器: ./build/deploy.sh up runner
+```
 
-  多台服务器各跑一个 runner 时，都用默认端口 21001 即可；
+多台服务器各跑一个 runner 时，都用默认端口 21001 即可。
 
- 同一台机器上跑多个 runner 才需要区分端口（注意 runner 不会使用任何 ./data/cfg.yml 中的配置参数）例如:
+同一台机器上跑多个 runner 才需要区分端口（注意 runner 不会使用任何 ./data/cfg.yml 中的配置参数）例如:
 
 ```sh
 RUNNER_PORT=21001 RUNNER_MAX_CONCURRENT=8 ./build/deploy.sh up runner   # 第一个
 RUNNER_PORT=21002 RUNNER_MAX_CONCURRENT=8  ./build/deploy.sh up runner   # 第二个
 ```
 
- 详细说明见 ./build/deploy.sh --help
+详细说明见 ./build/deploy.sh --help
 
 ---
 
