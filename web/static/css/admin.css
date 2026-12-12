@@ -671,6 +671,32 @@ input[type="checkbox"] {
     width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
+    position: relative;
+}
+
+/* 表格加载蒙版：请求期间覆盖在表格区域上，半透明遮罩 + 居中菊花。
+   绝对定位不参与布局，表格与按钮位置完全不动，避免「加载中」文本导致的抖动。 */
+.table-loading-mask {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.6);
+    border-radius: 8px;
+}
+.table-loading-mask .table-loading-inner {
+    text-align: center;
+    color: #4b6cb7;
+}
+.table-loading-mask .table-loading-inner .fas {
+    font-size: 2rem;
+}
+.table-loading-mask .table-loading-text {
+    margin-top: 8px;
+    font-size: 0.85rem;
+    color: #555;
 }
 
 /* 表格区域固定高度，使下方内容（分页栏等）位置恒定。

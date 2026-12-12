@@ -88,9 +88,9 @@ export function createAdminRouter(cfg: Config): Router {
           { id: 'memory', icon: 'fa-memory', label: '记忆管理' },
           { id: 'simulate', icon: 'fa-flask', label: '操作模拟' },
           { id: 'tasks', icon: 'fa-list-alt', label: '任务监控' },
-          { id: 'monitor', icon: 'fa-heartbeat', label: '运行监控' },
           { id: 'audit', icon: 'fa-search', label: '任务审查' },
           { id: 'sessions', icon: 'fa-comments', label: '会话管理' },
+          { id: 'monitor', icon: 'fa-heartbeat', label: '运行监控' },
           { id: 'sys', icon: 'fa-sliders-h', label: '系统管理' },
           { id: 'users', icon: 'fa-users', label: '用户管理' },
         ]

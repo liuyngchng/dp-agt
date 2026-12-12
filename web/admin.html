@@ -137,7 +137,7 @@
             <!-- ========== 记忆管理 ========== -->
             <div class="cfg-section" id="section-memory">
                 <h2><i class="fas fa-memory"></i> 记忆管理</h2>
-                <p>上传业务背景知识作为 Agent 的按需记忆。索引表会注入每个任务的提示词，量大将拖长上下文，请保持精简。单文件 ≤ 100KB，最多 20 个文件，总量 ≤ 2MB。文件存入 <code>data/memory/</code>，下一个新任务生效。支持 <code>.md</code> 单文件，<code>.xmind</code> 脑图（自动转 Markdown），或 <code>.tar.gz</code> / <code>.tgz</code> / <code>.zip</code> 批量包。</p>
+                <p>上传业务背景知识作为 Agent 的按需记忆。索引表会注入每个任务的提示词，量大将拖长上下文，请保持精简。单文件 ≤ 100KB，最多 20 个文件，总量 ≤ 2MB。文件存入 <code>data/memory/</code>，下一个新任务生效。支持 <code>.md</code> 单文件、<code>.xmind</code> 脑图（单独上传自动转 Markdown），或 <code>.tar</code> / <code>.tar.gz</code> / <code>.tgz</code> / <code>.zip</code> 批量包（包内仅 <code>.md</code> 生效）。</p>
 
                 <!-- 横向子 tab -->
                 <div class="sub-tabs" style="display:flex;gap:8px;margin:20px 0 24px;border-bottom:2px solid #eef1f6;">
@@ -222,18 +222,17 @@
             <div class="cfg-section" id="section-tasks">
                 <h2><i class="fas fa-list-alt"></i> 任务监控</h2>
                 <div style="display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap;align-items:flex-end;">
-                    <div class="form-g" style="margin-bottom:0;flex:1;min-width:220px;display:flex;align-items:center;gap:8px;">
-                        <label style="margin-bottom:0;white-space:nowrap;flex-shrink:0;">Task ID</label>
+                    <div class="form-g" style="margin-bottom:0;flex:1;min-width:220px;max-width:610px;display:flex;align-items:center;gap:8px;">
                         <input type="text" id="tasksTaskId" placeholder="输入 Task ID" style="flex:1;">
                     </div>
-                    <button class="cfg-btn cfg-btn-save" onclick="loadTasks(1)" style="flex-shrink:0;">
+                    <button id="tasksQueryBtn" class="cfg-btn cfg-btn-save" onclick="loadTasks(1)" style="flex-shrink:0;">
                         <i class="fas fa-search"></i> 查询
                     </button>
-                    <button class="cfg-btn cfg-btn-reset" onclick="resetTaskFilter()" style="flex-shrink:0;">
-                        <i class="fas fa-redo"></i> 全部任务
+                    <button id="tasksResetBtn" class="cfg-btn cfg-btn-reset" onclick="resetTaskFilter()" style="flex-shrink:0;">
+                        <i class="fas fa-redo"></i> 重置
                     </button>
                 </div>
-                <div class="table-scroll">
+                <div class="table-scroll" id="tasksTableWrap">
 <table class="result-table" id="tasksTable">
                     <thead id="tasksThead"><tr><th class="col-seq">序号</th><th class="col-title">标题</th><th>访问路径</th><th>状态</th><th class="col-date">开始时间</th><th class="col-date">完成时间</th><th class="col-action">跟踪</th></tr></thead>
                     <tbody id="tasksTbody"><tr><td colspan="7" style="text-align:center;color:#999;">加载中...</td></tr></tbody>
@@ -252,16 +251,6 @@
                     </div>
                 </div>
             </div>
-
-            <!-- ========== 运行监控 ========== -->
-            <div class="cfg-section" id="section-monitor">
-                <h2><i class="fas fa-heartbeat"></i> 运行监控</h2>
-                <div id="monitorSummary" style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:20px;"></div>
-                <div id="monitorControl" style="margin-bottom:20px;"></div>
-                <div id="monitorRunnerList" style="margin-bottom:20px;"></div>
-                <div style="font-size:0.8rem;color:#888;"><i class="fas fa-sync-alt"></i> 每 5 秒自动刷新，仅在本页停留时生效。</div>
-            </div>
-
 
                 <!-- 会话记录弹窗（复用 stream 风格） -->
                 <div id="streamModal" class="modal-overlay">
@@ -301,27 +290,26 @@
                     <h2><i class="fas fa-search"></i> 任务审查</h2>
                     
                     <div style="display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap;align-items:flex-end;">
-                        <div class="form-g" style="margin-bottom:0;flex:1;min-width:220px;display:flex;align-items:center;gap:8px;">
-                            <label style="margin-bottom:0;white-space:nowrap;flex-shrink:0;">Task ID</label>
+                        <div class="form-g" style="margin-bottom:0;flex:1;min-width:220px;max-width:610px;display:flex;align-items:center;gap:8px;">
                             <input type="text" id="auditTaskId" placeholder="输入 Task ID" style="flex:1;">
                         </div>
-                        <div class="form-g" id="auditTitleG" style="margin-bottom:0;flex:1;min-width:220px;display:none;">
+                        <div class="form-g" id="auditTitleG" style="margin-bottom:0;flex:1;min-width:220px;max-width:610px;display:none;">
                             <label>标题</label>
                             <input type="text" id="auditTitle" placeholder="输入标题（精确匹配）" style="width:100%;">
                         </div>
-                        <div class="form-g" id="auditSessionKeyG" style="margin-bottom:0;flex:1;min-width:220px;display:none;">
+                        <div class="form-g" id="auditSessionKeyG" style="margin-bottom:0;flex:1;min-width:220px;max-width:610px;display:none;">
                             <label>会话分组</label>
                             <input type="text" id="auditSessionKey" placeholder="输入会话分组值（精确匹配）" style="width:100%;">
                         </div>
-                        <button class="cfg-btn cfg-btn-save" onclick="loadAudit(1)" style="flex-shrink:0;">
+                        <button id="auditQueryBtn" class="cfg-btn cfg-btn-save" onclick="loadAudit(1)" style="flex-shrink:0;">
                             <i class="fas fa-search"></i> 查询
                         </button>
-                        <button class="cfg-btn cfg-btn-reset" onclick="loadAudit(0)" style="flex-shrink:0;">
-                            <i class="fas fa-redo"></i> 最近 10 条
+                        <button id="auditResetBtn" class="cfg-btn cfg-btn-reset" onclick="loadAudit(0)" style="flex-shrink:0;">
+                            <i class="fas fa-redo"></i> 重置
                         </button>
                     </div>
 
-                    <div class="table-scroll">
+                    <div class="table-scroll" id="auditTableWrap">
 <table class="result-table" id="auditTable">
                         <thead id="auditThead"><tr><th class="col-seq">序号</th><th class="col-title">标题</th><th>访问路径</th><th>状态</th><th class="col-date">创建时间</th><th class="col-action">时间线</th></tr></thead>
                         <tbody id="auditTbody"><tr><td colspan="7" style="text-align:center;color:#999;">加载中...</td></tr></tbody>
@@ -334,23 +322,18 @@
                 <div class="cfg-section" id="section-sessions">
                     <h2><i class="fas fa-comments"></i> 会话管理</h2>
                     <div style="display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap;align-items:flex-end;">
-                        <div class="form-g" style="margin-bottom:0;flex:1;min-width:220px;display:flex;align-items:center;gap:8px;">
-                            <label style="margin-bottom:0;white-space:nowrap;flex-shrink:0;">Task ID</label>
-                            <input type="text" id="sessionsTaskId" placeholder="输入 Task ID，定位对应会话" style="flex:1;">
+                        <div class="form-g" style="margin-bottom:0;flex:1;min-width:220px;max-width:610px;display:flex;align-items:center;gap:8px;">
+                            <input type="text" id="sessionsTaskId" placeholder="输入 Task ID" style="flex:1;">
                         </div>
-                        <button class="cfg-btn cfg-btn-save" onclick="loadSessions(1)" style="flex-shrink:0;">
+                        <button id="sessionsQueryBtn" class="cfg-btn cfg-btn-save" onclick="loadSessions(1)" style="flex-shrink:0;">
                             <i class="fas fa-search"></i> 查询
                         </button>
-                        <button class="cfg-btn cfg-btn-reset" onclick="resetSessionFilter()" style="flex-shrink:0;">
-                            <i class="fas fa-redo"></i> 全部会话
+                        <button id="sessionsResetBtn" class="cfg-btn cfg-btn-reset" onclick="resetSessionFilter()" style="flex-shrink:0;">
+                            <i class="fas fa-redo"></i> 重置
                         </button>
+                        <button type="button" class="cfg-btn cfg-btn-save" onclick="newChat()" style="flex-shrink:0;"><i class="fas fa-plus"></i> 新建</button>
                     </div>
-                    <div style="display:flex;gap:12px;margin-bottom:20px;align-items:center;">
-                        <button type="button" class="cfg-btn cfg-btn-save" onclick="newChat()"><i class="fas fa-plus"></i> 新建聊天</button>
-                        <button type="button" class="cfg-btn cfg-btn-reset" onclick="loadSessions()"><i class="fas fa-sync-alt"></i> 刷新</button>
-                        <span style="color:#888;font-size:0.85rem;">删除会话会同时清理该会话的 SDK 工作目录（含上下文快照）</span>
-                    </div>
-                    <div class="table-scroll">
+                    <div class="table-scroll" id="sessionsTableWrap">
                         <table class="result-table">
                             <thead><tr><th class="col-seq">序号</th><th>Session ID</th><th>状态</th><th class="col-date">创建时间</th><th class="col-date">更新时间</th><th class="col-action">操作</th></tr></thead>
                             <tbody id="sessionsTbody"><tr><td colspan="6" style="text-align:center;color:#999;">加载中...</td></tr></tbody>
@@ -382,6 +365,15 @@
                         <pre id="sessionFilePreviewContent" style="flex:1;min-height:0;overflow:auto;margin-top:16px;padding:14px;background:#2d2d2d;color:#f8f8f2;border-radius:8px;font-size:0.82rem;font-family:'SF Mono','Consolas',monospace;white-space:pre-wrap;word-break:break-all;display:none;"></pre>
                         <div id="sessionFilePreviewRender" class="md-render" style="flex:1;min-height:0;overflow:auto;margin-top:16px;"></div>
                     </div>
+                </div>
+
+                <!-- ========== 运行监控 ========== -->
+                <div class="cfg-section" id="section-monitor">
+                    <h2><i class="fas fa-heartbeat"></i> 运行监控</h2>
+                    <div id="monitorSummary" style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:20px;"></div>
+                    <div id="monitorControl" style="margin-bottom:20px;"></div>
+                    <div id="monitorRunnerList" style="margin-bottom:20px;"></div>
+                    <div style="font-size:0.8rem;color:#888;"><i class="fas fa-sync-alt"></i> 每 5 秒自动刷新，仅在本页停留时生效。</div>
                 </div>
 
                 <!-- ========== 系统管理 ========== -->
@@ -449,10 +441,10 @@
 
                         <div style="background:#f8f9fb;border:1px solid #e0e3e8;border-radius:8px;padding:16px 18px;margin-bottom:20px;">
                             <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
-                                <div class="form-g" style="margin:0;flex:1;min-width:320px;"><label>Task ID</label><input type="text" id="traceQueryTaskId" placeholder="输入 Task ID（精确匹配）" style="width:100%;"></div>
+                                <div class="form-g" style="margin:0;flex:1;min-width:320px;max-width:610px;"><input type="text" id="traceQueryTaskId" placeholder="输入 Task ID" style="width:100%;"></div>
                                 <button class="cfg-btn cfg-btn-save" onclick="queryTraceTab()"><i class="fas fa-search"></i> 查询</button>
                             </div>
-                            <div id="traceQueryResult" style="margin-top:16px;"></div>
+                            <div id="traceQueryResult" style="margin-top:16px;position:relative;"></div>
                         </div>
                     </div>
 

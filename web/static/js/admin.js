@@ -890,6 +890,44 @@ function closePromptPreview() {
 }
 
 // ==== Tasks (server-side pagination) ====
+// 表格加载蒙版：请求期间在指定 .table-scroll 容器上覆盖半透明遮罩 + 菊花。
+// 蒙版绝对定位不参与布局，表格与按钮位置不动，避免「加载中」文本导致的抖动。
+function setTableLoading(containerId, loading) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    container.classList.toggle('table-loading', loading);
+    if (loading) {
+        if (!container.querySelector('.table-loading-mask')) {
+            const mask = document.createElement('div');
+            mask.className = 'table-loading-mask';
+            mask.innerHTML = '<div class="table-loading-inner"><i class="fas fa-spinner fa-spin"></i><div class="table-loading-text">加载中...</div></div>';
+            container.appendChild(mask);
+        }
+    } else {
+        const mask = container.querySelector('.table-loading-mask');
+        if (mask) mask.remove();
+    }
+}
+
+// 容器加载蒙版：用于非表格区域（如 SDK Trace 查询结果容器）。
+// 原理同 setTableLoading，但容器需 position:relative 由调用方保证，否则蒙版会相对 body 定位。
+function setAreaLoading(containerId, loading) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    container.classList.toggle('table-loading', loading);
+    if (loading) {
+        if (!container.querySelector('.table-loading-mask')) {
+            const mask = document.createElement('div');
+            mask.className = 'table-loading-mask';
+            mask.innerHTML = '<div class="table-loading-inner"><i class="fas fa-spinner fa-spin"></i><div class="table-loading-text">加载中...</div></div>';
+            container.appendChild(mask);
+        }
+    } else {
+        const mask = container.querySelector('.table-loading-mask');
+        if (mask) mask.remove();
+    }
+}
+
 const TASKS_PAGE_SIZE = 10;
 let _tasksPage = 1;
 let _tasksTotal = 0;
@@ -897,18 +935,25 @@ let _tasksDisplayField = '';
 
 async function loadTasks(page = 1) {
     _tasksPage = page;
-    const taskId = (document.getElementById('tasksTaskId')?.value || '').trim();
-    const params = new URLSearchParams();
-    params.set('page', page);
-    params.set('page_size', TASKS_PAGE_SIZE);
-    if (taskId) params.set('task_id', taskId);
-    const res = await fetch(API + '/tasks?' + params.toString());
-    const json = await res.json();
-    const data = json.data || {};
-    const list = Array.isArray(data.items) ? data.items : [];
-    _tasksTotal = data.total || 0;
-    _tasksDisplayField = data.display_field || '';
-    renderTasksPage(list);
+    setTableLoading('tasksTableWrap', true);
+    try {
+        const taskId = (document.getElementById('tasksTaskId')?.value || '').trim();
+        const params = new URLSearchParams();
+        params.set('page', page);
+        params.set('page_size', TASKS_PAGE_SIZE);
+        if (taskId) params.set('task_id', taskId);
+        const res = await fetch(API + '/tasks?' + params.toString());
+        const json = await res.json();
+        const data = json.data || {};
+        const list = Array.isArray(data.items) ? data.items : [];
+        _tasksTotal = data.total || 0;
+        _tasksDisplayField = data.display_field || '';
+        renderTasksPage(list);
+    } catch (e) {
+        toast('加载任务失败: ' + (e.message || e), 'error');
+    } finally {
+        setTableLoading('tasksTableWrap', false);
+    }
 }
 
 function resetTaskFilter() {
@@ -970,9 +1015,6 @@ function renderTasksPage(list) {
         <tr class="row-detail" id="${rid}" style="display:none;">
             <td class="col-seq"></td>
             <td colspan="${colCount - 1}" style="padding:4px 12px 8px;font-size:0.82rem;color:#555;user-select:text;">
-                <div style="margin-bottom:6px;word-break:break-all;">
-                    <span class="audit-info-label">Title:</span> <span>${escHtml(title)}</span>
-                </div>
                 <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
                     <span><span class="audit-info-label">Task ID:</span> ${taskId}</span>
                     <span><span class="audit-info-label">创建时间:</span> ${fmtTs(t.created_at)}</span>
@@ -1623,6 +1665,7 @@ async function queryTraceTab() {
     const params = new URLSearchParams();
     params.set('task_id', taskId);
 
+    setAreaLoading('traceQueryResult', true);
     try {
         const res = await fetch(API + '/data-tables/task_logs/query?' + params.toString());
         const json = await res.json();
@@ -1631,6 +1674,8 @@ async function queryTraceTab() {
         renderTraceList(items, total, '查询结果');
     } catch (err) {
         document.getElementById('traceQueryResult').innerHTML = '<div style="color:#e53e3e;padding:12px 0;">查询失败: ' + escHtml(err.message) + '</div>';
+    } finally {
+        setAreaLoading('traceQueryResult', false);
     }
 }
 
@@ -2059,6 +2104,7 @@ async function loadAudit(mode, page = 1) {
         url = API + '/audit?' + params.toString();
     }
 
+    setTableLoading('auditTableWrap', true);
     try {
         _auditPage = page;
         const res = await fetch(url);
@@ -2072,6 +2118,9 @@ async function loadAudit(mode, page = 1) {
         updateAuditSearchInputs();
         renderAuditPage(list);
     } catch (err) { toast('查询失败: ' + err.message, 'error'); }
+    finally {
+        setTableLoading('auditTableWrap', false);
+    }
 }
 
 // 仅当配置了「任务展示字段（标题）/ 会话分组字段」时展示对应查询输入框
@@ -2152,7 +2201,7 @@ async function loadSessions(page = 1) {
     _sessionsPage = page;
     const tbody = document.getElementById('sessionsTbody');
     if (!tbody) return;
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#999;padding:24px;">加载中...</td></tr>';
+    setTableLoading('sessionsTableWrap', true);
     try {
         const taskId = (document.getElementById('sessionsTaskId')?.value || '').trim();
         const params = new URLSearchParams();
@@ -2168,6 +2217,8 @@ async function loadSessions(page = 1) {
     } catch (e) {
         tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#e53e3e;padding:24px;">加载失败</td></tr>';
         document.getElementById('sessionsPager').innerHTML = '';
+    } finally {
+        setTableLoading('sessionsTableWrap', false);
     }
 }
 
