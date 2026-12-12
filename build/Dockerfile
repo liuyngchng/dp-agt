@@ -62,17 +62,30 @@ ENV LANG=C.UTF-8 \
 # file/xxd/zip/wget 供 Agent 的 shell 使用：判断 PDF/DOC/DOCX 真实格式
 # （magic bytes），十六进制查看，以及操作 zip 类格式（docx/xmind 本质是 zip）。
 # 注：PDF 文本/页数解析一律走 doc-util 接口（支持扫描版 OCR），故不装 poppler-utils；
-#     临时脚本用镜像内已有的 node，故不装 python3。
+#     临时脚本可用镜像内已有的 node 或 python3。
+# ping/telnet/ps/netstat/nslookup 供 Agent 排查网络连通性、DNS 与进程状态。
+# nc(端口探测)、openssl(证书/哈希)、7z(解 rar/7z)、uchardet(中文编码检测)、lsof(端口/文件占用)。
 # 不装 git：本系统是文档流程处理，Agent 不做代码开发，无需版本控制命令。
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
+    dnsutils \
     file \
+    iputils-ping \
     jq \
+    lsof \
+    net-tools \
+    netcat-openbsd \
+    openssl \
+    p7zip-full \
+    procps \
+    python3 \
     ripgrep \
     sqlite3 \
+    telnet \
+    uchardet \
     unzip \
     vim-tiny \
     wget \
