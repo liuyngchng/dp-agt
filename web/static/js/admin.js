@@ -856,19 +856,31 @@ function openPromptPreview(idx) {
 function previewInterfaceByPath(path) {
     const iface = (_ifaceList || []).find(i => i.path === path);
     if (!iface) return toast('未找到该访问路径对应的模板', 'error');
-    showPromptPreview(iface.path, iface.prompt || '', []);
+    showPromptPreview(iface.path, iface.prompt || '', [], true);
 }
 
-// 统一渲染预览弹窗：file 用于标题，raw 为 markdown 原文，variables 为变量清单（可选）
-function showPromptPreview(file, raw, variables) {
-    document.getElementById('promptPreviewTitle').innerHTML = '<i class="fas fa-file-code"></i> ' + escHtml(file);
-    bindMdMode({ contentId: 'promptPreviewContent', renderId: 'promptPreviewRender', btnId: 'promptPreviewModeBtn', raw: raw || '' });
+// 统一渲染预览弹窗：file 用于标题，raw 为 markdown 原文，variables 为变量清单（可选）。
+// readonly 为 true 时进入「只读预览」：仅显示渲染结果，隐藏编辑/源码切换按钮（访问路径入口）。
+function showPromptPreview(file, raw, variables, readonly) {
+    // 记录当前预览的文件与状态，供「预览/编辑」切换与编辑态使用
+    _promptEditState.file = file || '';
+    _promptEditState.baseHash = '';
+    _promptEditState.original = '';
+    _promptEditState.viewMode = 'render';
+    _promptEditState.editing = false;
+    _promptEditState.hasVars = !!(variables && variables.length);
+    _promptEditState.readonly = !!readonly;
 
-    // 渲染变量清单
-    const varsWrap = document.getElementById('promptPreviewVars');
+    document.getElementById('promptPreviewTitle').innerHTML = '<i class="fas fa-file-code"></i> ' + escHtml(file);
+
+    // 预览态内容（预览 HTML 与只读源码各备一份；可编辑文件切编辑态时会改用 textarea）
+    document.getElementById('promptPreviewRender').innerHTML = renderMarkdownSafe(raw || '');
+    document.getElementById('promptPreviewContent').textContent = raw || '';
+    document.getElementById('promptPreviewEditor').value = '';
+
+    // 填充变量清单（仅填充列表，显隐交由 _applyPromptView 统一控制）
     const varsList = document.getElementById('promptPreviewVarsList');
     if (variables && variables.length > 0) {
-        varsWrap.style.display = 'block';
         varsList.innerHTML = variables.map(function (v) {
             var typeConfig = {
                 'request': { color: '#1565c0', bg: '#e3f2fd', icon: 'fa-arrow-right-to-bracket' },
@@ -880,14 +892,199 @@ function showPromptPreview(file, raw, variables) {
             return '<span title="' + escHtml(v.hint) + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:6px;font-size:0.78rem;font-family:\'SF Mono\',\'Consolas\',monospace;background:' + typeConfig.bg + ';color:' + typeConfig.color + ';cursor:default;white-space:nowrap;"><i class="fas ' + typeConfig.icon + '" style="font-size:0.7rem;"></i>' + escHtml(v.label) + '</span>';
         }).join('');
     } else {
-        varsWrap.style.display = 'none';
         varsList.innerHTML = '';
     }
 
+    _applyPromptView();
     document.getElementById('promptPreviewModal').classList.add('show');
 }
 
+// ==== 提示词在线编辑（乐观锁：基于内容哈希的冲突检测） ====
+
+// 在线编辑状态：
+//   file     相对路径
+//   baseHash 进入编辑时服务端内容哈希
+//   original 进入编辑时的原始内容（用于判断是否有未保存改动）
+//   viewMode 'render'（预览）| 'source'（编辑）
+//   editing  source 态下是否可编辑（可编辑文件用 textarea，否则用只读 pre）
+//   readonly 只读预览：仅显示渲染结果，隐藏切换/编辑入口
+let _promptEditState = { file: '', baseHash: '', original: '', viewMode: 'render', editing: false, hasVars: false, readonly: false };
+
+// 是否允许在线编辑该文件：仅访问路径模板，排除 claude-md.md、sections/、_ 前缀
+function isEditablePromptFile(file) {
+    if (!file || !/\.md$/.test(file)) return false;
+    const parts = String(file).split('/');
+    for (const seg of parts) {
+        if (seg === 'sections' || seg.startsWith('_')) return false;
+    }
+    if (parts[parts.length - 1] === 'claude-md.md') return false;
+    return true;
+}
+
+// 按当前状态统一控制预览弹窗各元素的显隐
+function _applyPromptView() {
+    const render = document.getElementById('promptPreviewRender');
+    const content = document.getElementById('promptPreviewContent'); // 只读源码 pre
+    const editor = document.getElementById('promptPreviewEditor');   // 可编辑 textarea
+    const editBar = document.getElementById('promptPreviewEditBar'); // 编辑提示栏
+    const saveBtn = document.getElementById('promptPreviewSaveBtn'); // 顶部保存
+    const closeBtn = document.getElementById('promptPreviewCloseBtn'); // 顶部关闭/取消
+    const vars = document.getElementById('promptPreviewVars');
+    const btn = document.getElementById('promptPreviewModeBtn');
+
+    const isRender = _promptEditState.viewMode === 'render';
+    const editing = !isRender && _promptEditState.editing;
+
+    render.style.display = isRender ? 'block' : 'none';
+    content.style.display = (!isRender && !editing) ? 'block' : 'none';
+    editor.style.display = (!isRender && editing) ? 'block' : 'none';
+    editBar.style.display = (!isRender && editing) ? 'flex' : 'none';
+    if (saveBtn) saveBtn.style.display = (!isRender && editing) ? 'inline-block' : 'none';
+    if (vars) vars.style.display = (isRender && _promptEditState.hasVars) ? 'block' : 'none';
+
+    // 编辑态下「关闭」改名为「取消」：放弃改动并回到预览态；预览态才是真正关闭弹窗
+    if (closeBtn) closeBtn.textContent = (!isRender && editing) ? '取消' : '关闭';
+
+    // 切换按钮：只读预览或编辑态下隐藏；仅在可编辑的「预览」态显示
+    if (btn) {
+        const showSwitch = !_promptEditState.readonly && isRender;
+        btn.style.display = showSwitch ? 'inline-block' : 'none';
+        if (showSwitch) {
+            btn.textContent = (_isAdmin && isEditablePromptFile(_promptEditState.file)) ? '编辑' : '源码';
+        }
+    }
+}
+
+// 「编辑 / 预览」切换：编辑态即可编辑的源码（可编辑文件），不可编辑文件仍是只读源码
+function togglePromptView() {
+    if (_promptEditState.viewMode === 'render') {
+        // 预览 → 编辑
+        if (_isAdmin && isEditablePromptFile(_promptEditState.file)) {
+            enterPromptEdit();
+        } else {
+            _promptEditState.viewMode = 'source';
+            _promptEditState.editing = false;
+            _applyPromptView();
+        }
+    } else {
+        // 编辑 → 预览：编辑态下有未保存改动时二次确认
+        if (_promptEditState.editing) {
+            const editor = document.getElementById('promptPreviewEditor');
+            if (editor.value !== _promptEditState.original) {
+                if (!confirm('有未保存的改动，切换回预览将丢失修改，确定继续？')) return;
+            }
+        }
+        _promptEditState.viewMode = 'render';
+        _promptEditState.editing = false;
+        _applyPromptView();
+    }
+}
+
+// 进入编辑态：先拉取服务端最新内容 + 哈希（不直接使用预览缓存，避免过期）
+async function enterPromptEdit() {
+    const file = _promptEditState.file;
+    if (!file) return toast('未定位到文件', 'error');
+    try {
+        const res = await fetch(API + '/prompt-file?file=' + encodeURIComponent(file));
+        const json = await res.json();
+        if (json.code !== 0) {
+            toast(json.message || '读取失败', 'error');
+            return;
+        }
+        _promptEditState.baseHash = json.data.hash || '';
+        _promptEditState.original = json.data.content || '';
+        document.getElementById('promptPreviewEditor').value = json.data.content || '';
+        _promptEditState.viewMode = 'source';
+        _promptEditState.editing = true;
+        _applyPromptView();
+        document.getElementById('promptPreviewEditor').focus();
+    } catch (err) {
+        toast('读取失败: ' + err.message, 'error');
+    }
+}
+
+// 保存：带 base_hash 提交，遇 409 弹出冲突处理
+async function savePromptEdit(force) {
+    const file = _promptEditState.file;
+    const content = document.getElementById('promptPreviewEditor').value;
+    if (!file) return toast('未定位到文件', 'error');
+    try {
+        const res = await fetch(API + '/prompt-file', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ file, content, base_hash: _promptEditState.baseHash, force: !!force }),
+        });
+        const json = await res.json();
+        if (res.status === 409) {
+            // 冲突：把服务端最新内容呈现给用户，提供「强制覆盖」
+            const serverContent = (json.data && json.data.content) || '';
+            const serverHash = (json.data && json.data.hash) || '';
+            showPromptConflict(file, serverContent, serverHash);
+            return;
+        }
+        if (json.code !== 0) {
+            toast(json.message || '保存失败', 'error');
+            return;
+        }
+        toast('保存成功，下一个新任务生效');
+        // 更新基准哈希与原始内容，回到只读预览态，并刷新文件树缓存
+        _promptEditState.baseHash = (json.data && json.data.hash) || '';
+        _promptEditState.original = content;
+        document.getElementById('promptPreviewRender').innerHTML = renderMarkdownSafe(content);
+        document.getElementById('promptPreviewContent').textContent = content;
+        _promptEditState.viewMode = 'render';
+        _promptEditState.editing = false;
+        _applyPromptView();
+        // 刷新预览列表，保证文件树与缓存内容一致
+        await loadPreview();
+    } catch (err) {
+        toast('保存失败: ' + err.message, 'error');
+    }
+}
+
+// 冲突弹窗：对比服务端最新内容与本地改动，提供取消 / 强制覆盖
+function showPromptConflict(file, serverContent, serverHash) {
+    const wrap = document.createElement('div');
+    wrap.className = 'modal-overlay show';
+    wrap.innerHTML =
+        '<div class="modal-lg" style="display:flex;flex-direction:column;">'
+        + '<h3 style="display:flex;align-items:center;gap:8px;flex-shrink:0;"><i class="fas fa-triangle-exclamation" style="color:#e65100;"></i> 检测到冲突</h3>'
+        + '<p style="margin:12px 0 0;color:#555;font-size:0.85rem;">文件 <code>' + escHtml(file) + '</code> 已被他人或上传包修改。你的改动尚未保存。</p>'
+        + '<div style="margin-top:16px;flex:1;min-height:0;overflow:auto;">'
+        + '<div style="font-weight:600;margin-bottom:6px;color:#2c3e50;">服务端最新内容：</div>'
+        + '<pre style="margin:0 0 16px;padding:12px;background:#2d2d2d;color:#f8f8f2;border-radius:8px;font-size:0.8rem;white-space:pre-wrap;word-break:break-all;max-height:240px;overflow:auto;">' + escHtml(serverContent) + '</pre>'
+        + '<div style="font-weight:600;margin-bottom:6px;color:#2c3e50;">你的本地改动：</div>'
+        + '<pre style="margin:0;padding:12px;background:#1e1e1e;color:#f8f8f2;border-radius:8px;font-size:0.8rem;white-space:pre-wrap;word-break:break-all;max-height:240px;overflow:auto;">' + escHtml(document.getElementById('promptPreviewEditor').value) + '</pre>'
+        + '</div>'
+        + '<div class="modal-actions">'
+        + '<button type="button" class="cfg-btn cfg-btn-reset" onclick="this.closest(\'.modal-overlay\').remove()">取消</button>'
+        + '<button type="button" class="cfg-btn cfg-btn-save" onclick="forceOverwritePrompt(\'' + escJs(serverHash) + '\', this)">强制覆盖</button>'
+        + '</div>'
+        + '</div>';
+    document.body.appendChild(wrap);
+    wrap.addEventListener('click', function(e) { if (e.target === wrap) wrap.remove(); });
+}
+
+// 强制覆盖：以当前编辑框内容 + 服务端最新 hash 作为 base，跳过冲突校验
+function forceOverwritePrompt(serverHash, btn) {
+    btn.closest('.modal-overlay').remove();
+    // 把 base_hash 设为服务端最新值，再以 force=true 提交
+    _promptEditState.baseHash = serverHash;
+    savePromptEdit(true);
+}
+
 function closePromptPreview() {
+    // 编辑态下「关闭」按钮文案为「取消」：放弃改动并回到预览态，不真正关闭弹窗
+    if (_promptEditState.editing) {
+        const editor = document.getElementById('promptPreviewEditor');
+        if (editor && editor.value !== _promptEditState.original) {
+            if (!confirm('有未保存的改动，确定放弃修改？')) return;
+        }
+        _promptEditState.viewMode = 'render';
+        _promptEditState.editing = false;
+        _applyPromptView();
+        return;
+    }
     document.getElementById('promptPreviewModal').classList.remove('show');
 }
 
@@ -2022,7 +2219,26 @@ async function clearDocUtilCache() {
     } catch (err) {
         toast('清空失败: ' + err.message, 'error');
     } finally {
-        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-broom"></i> 清空 doc-util 缓存'; }
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-broom"></i> 清空'; }
+    }
+}
+
+// 刷新提示词内存缓存（兜底：磁盘与内存不一致时手动重扫）
+async function refreshPromptCache() {
+    const btn = event && event.currentTarget;
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 刷新中...'; }
+    try {
+        const res = await fetch(API + '/cache/prompt-refresh', { method: 'POST' });
+        const json = await res.json();
+        if (json.code === 0) {
+            toast(json.message + '（' + (json.data && json.data.count) + ' 个文件）', 'success');
+        } else {
+            toast(json.message || '刷新失败', 'error');
+        }
+    } catch (err) {
+        toast('刷新失败: ' + err.message, 'error');
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-sync-alt"></i> 刷新'; }
     }
 }
 

@@ -2,7 +2,7 @@ import { gunzipSync } from 'node:zlib';
 import AdmZip from 'adm-zip';
 import { Router, Request, Response } from 'express';
 import { readFileSync, existsSync, readdirSync, statSync, lstatSync, createReadStream, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { join, resolve, sep, relative } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -122,6 +122,7 @@ export function createAdminRouter(cfg: Config): Router {
   router.use('/admin/prompt-config', adminOnlyMiddleware);
   router.use('/admin/prompt-tar', adminOnlyMiddleware);
   router.use('/admin/prompt-preview', adminOnlyMiddleware);
+  router.use('/admin/prompt-file', adminOnlyMiddleware);
   router.use('/admin/memory', adminOnlyMiddleware);
   router.use('/admin/data-tables', adminOnlyMiddleware);
   router.use('/admin/cache', adminOnlyMiddleware);
@@ -1544,6 +1545,97 @@ export function createAdminRouter(cfg: Config): Router {
     res.json({ code: 0, data: { previews } });
   });
 
+  // ═══════════════════════════════════════════════════════════════════
+  // Prompt File — 在线编辑单个 .md（乐观锁：内容哈希做版本校验）
+  // 仅允许编辑「访问路径」对应的 .md；排除 claude-md.md / sections/ / _ 前缀。
+  // ═══════════════════════════════════════════════════════════════════
+
+  /** 校验在线编辑的文件路径是否合法，并返回磁盘绝对路径；非法时返回 null。 */
+  function resolveEditablePromptFile(file: string): string | null {
+    if (typeof file !== 'string' || !file.endsWith('.md')) return null;
+    const promptsDir = resolve(process.cwd(), 'prompts');
+    const fullPath = resolve(promptsDir, file);
+    // 路径穿越防护：必须落在 prompts/ 内
+    if (fullPath !== promptsDir && !fullPath.startsWith(promptsDir + sep)) return null;
+
+    // 仅允许「访问路径」文件：排除 claude-md.md、sections/ 目录、以及 _ 前缀文件/目录
+    const rel = relative(promptsDir, fullPath).split(sep);
+    if (rel.length === 0) return null;
+    if (rel.some(seg => seg.startsWith('_') || seg === 'sections')) return null;
+    if (rel[rel.length - 1] === 'claude-md.md') return null;
+    return fullPath;
+  }
+
+  /** 读取单个 .md：返回原文 + 内容哈希 + 修改时间（供编辑前拉取最新版） */
+  router.get('/admin/prompt-file', (req: Request, res: Response) => {
+    const file = req.query.file as string | undefined;
+    const fullPath = file ? resolveEditablePromptFile(file) : null;
+    if (!fullPath || !existsSync(fullPath)) {
+      res.status(404).json({ code: 1001, message: '文件不存在或不可编辑' });
+      return;
+    }
+    const st = statSync(fullPath);
+    const content = readFileSync(fullPath, 'utf8');
+    res.json({
+      code: 0,
+      data: { file, content, hash: createHash('sha256').update(content, 'utf8').digest('hex'), updated_at: st.mtime.toISOString() },
+    });
+  });
+
+  /** 在线保存单个 .md。base_hash 用于并发冲突检测；force=true 时跳过校验强制覆盖。 */
+  router.put('/admin/prompt-file', (req: Request, res: Response) => {
+    const { file, content, base_hash, force } = req.body as {
+      file?: string; content?: string; base_hash?: string; force?: boolean;
+    };
+    const fullPath = file ? resolveEditablePromptFile(file) : null;
+    if (!fullPath) {
+      res.status(400).json({ code: 1001, message: '仅支持编辑访问路径下的 .md 文件' });
+      return;
+    }
+    if (typeof content !== 'string') {
+      res.status(400).json({ code: 1001, message: '缺少 content' });
+      return;
+    }
+    if (!existsSync(fullPath)) {
+      res.status(404).json({ code: 1001, message: '文件不存在' });
+      return;
+    }
+
+    const current = readFileSync(fullPath, 'utf8');
+    const currentHash = createHash('sha256').update(current, 'utf8').digest('hex');
+
+    // 乐观锁：保存前内容已被他人/上传包改动，且未显式强制覆盖 → 409 返回服务端最新内容
+    if (!force && base_hash && base_hash !== currentHash) {
+      res.status(409).json({
+        code: 1001,
+        message: '文件已被他人修改，保存失败',
+        data: { file, content: current, hash: currentHash },
+      });
+      return;
+    }
+
+    try {
+      writeFileSync(fullPath, content, 'utf8');
+    } catch (err) {
+      log.error({ file, err }, 'prompt_file_write_failed');
+      res.status(500).json({ code: 1001, message: '写入失败，请检查服务端目录权限' });
+      return;
+    }
+
+    // 刷新内存缓存 + 同步 DB 标题（文件内容与标题若变了，下一任务立即生效）
+    const pfs = rescanPromptsDir();
+    syncInterfacesFromPrompts(pfs.map(pf => ({ filename: pf.filename, path: pf.path, name: pf.name })));
+
+    const cu = getCurrentUser(req);
+    // 脱敏：只记文件路径与操作人，不落内容
+    log.info({ by: cu?.uname, from_ip: clientIp(req), file, force: !!force }, 'prompt_file_updated');
+    res.json({
+      code: 0,
+      message: '保存成功',
+      data: { file, hash: createHash('sha256').update(content, 'utf8').digest('hex') },
+    });
+  });
+
   // ═══════════════════════════════════════════════════════════════
   // 记忆管理 — 上传 .md / .tar.gz / .zip，写入 data/memory/
   // ═══════════════════════════════════════════════════════════════
@@ -2027,6 +2119,15 @@ export function createAdminRouter(cfg: Config): Router {
   });
 
   // ---- 缓存管理（仅管理员，前端 tab「缓存管理」） ----
+
+  // 刷新提示词内存缓存：重新扫描 prompts/ 并同步访问路径表，用于异常情况下的兜底
+  router.post('/admin/cache/prompt-refresh', (_req: Request, res: Response) => {
+    const pfs = rescanPromptsDir();
+    syncInterfacesFromPrompts(pfs.map(pf => ({ filename: pf.filename, path: pf.path, name: pf.name })));
+    const cu = getCurrentUser(_req);
+    log.info({ by: cu?.uname, from_ip: clientIp(_req), count: pfs.length }, 'prompt_cache_refreshed');
+    res.json({ code: 0, data: { count: pfs.length }, message: '提示词缓存已刷新' });
+  });
 
   // 清空 doc-util 文档解析服务缓存（后端代理转发，避免浏览器直连自签名 HTTPS 跨域）
   router.delete('/admin/cache/doc-util-cache', (req: Request, res: Response) => {
