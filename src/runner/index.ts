@@ -24,7 +24,7 @@ import { mkdir } from 'node:fs/promises';
 import { existsSync as exists, readdirSync, statSync, lstatSync, createReadStream, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
 import { sanitizeDirName } from '../services/sdk-core.js';
-import { previewKindForName, IMAGE_MIME } from '../services/file-preview.js';
+import { previewKindForName, IMAGE_MIME, PREVIEW_MAX_BYTES } from '../services/file-preview.js';
 import { nowReadable } from '../time.js';
 import type { RunRequest, RunnerStatusInfo } from '../types.js';
 
@@ -263,7 +263,7 @@ app.get('/session/:session_id/file-content', (req: Request, res: Response) => {
     return;
   }
   const st = lstatSync(fullPath);
-  if (st.size > 512 * 1024) {
+  if (st.size > PREVIEW_MAX_BYTES) {
     res.status(413).json({ code: 1001, message: '文件过大，请使用下载' });
     return;
   }

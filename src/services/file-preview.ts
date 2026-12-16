@@ -5,6 +5,9 @@
 
 export type PreviewKind = 'image' | 'text' | null;
 
+/** 预览大小上限：超过则拒绝预览，提示下载。图片会转 base64（约 +33%），需留出余量。 */
+export const PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
+
 /** 可文本预览的扩展名（无点、小写） */
 const TEXT_EXTS = new Set([
   'md', 'txt', 'json', 'yml', 'yaml', 'log', 'csv', 'tsv',

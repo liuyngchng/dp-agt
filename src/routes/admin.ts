@@ -31,7 +31,7 @@ import { buildEnv, buildClaudeMd, sanitizeDirName } from '../services/sdk-runner
 import { listMemories, getMemory, saveMemory, deleteMemory, clearAllMemories, ensureMemoryDir } from '../services/memory-store.js';
 import { syncMemoryToRunners } from '../services/memory-sync.js';
 import { xmindToMarkdown } from '../services/xmind.js';
-import { previewKindForName, IMAGE_MIME } from '../services/file-preview.js';
+import { previewKindForName, IMAGE_MIME, PREVIEW_MAX_BYTES } from '../services/file-preview.js';
 import { validateExportRange, createExportJob } from '../services/task-export.js';
 import { syncInterfacesFromPrompts } from '../store.js';import type { Config } from '../config.js';
 import type { Session, TaskLog } from '../types.js';
@@ -643,9 +643,9 @@ export function createAdminRouter(cfg: Config): Router {
       return;
     }
 
-    // 大小限制：超过 512KB 拒绝预览，提示下载
+    // 大小限制：超过 PREVIEW_MAX_BYTES 拒绝预览，提示下载
     const st = lstatSync(fullPath);
-    if (st.size > 512 * 1024) {
+    if (st.size > PREVIEW_MAX_BYTES) {
       res.status(413).json({ code: 1001, message: '文件过大，请使用下载' });
       return;
     }
