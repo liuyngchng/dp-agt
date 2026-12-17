@@ -902,6 +902,11 @@ th.col-seq { text-align: center; }
     overflow: hidden;
 }
 
+/* 会话文件预览：图片预览时收窄为常规宽度的 70% */
+#sessionFilePreviewModal .modal-lg.narrow {
+    width: min(896px, calc((100vw - 40px) * 0.7));
+}
+
 .modal-actions {
     display: flex;
     gap: 12px;

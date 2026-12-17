@@ -2475,12 +2475,12 @@ function renderSessionsPage(list) {
         const isActive = s.status === 'active';
         // 已关闭会话：续聊 / 删除按钮置灰禁用；时间线按钮仍可查看历史记录
         const chatBtn = isActive
-            ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="event.stopPropagation();openChat('${escHtml(sid)}')" title="进入会话续聊" style="margin-right:4px;"><i class="fas fa-comment-dots"></i></button>`
+            ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="event.stopPropagation();openChat('${escHtml(sid)}')" title="进入会话" style="margin-right:4px;"><i class="fas fa-comment-dots"></i></button>`
             : `<button class="cfg-btn-sm cfg-btn-icon" disabled title="会话已关闭，无法续聊" style="margin-right:4px;"><i class="fas fa-comment-dots"></i></button>`;
         const delBtn = isActive
             ? `<button class="cfg-btn-danger-sm" onclick="event.stopPropagation();deleteSession('${escHtml(sid)}')" title="删除会话"><i class="fas fa-trash-alt"></i></button>`
             : `<button class="cfg-btn-danger-sm" disabled title="会话已关闭" style="opacity:0.45;cursor:not-allowed;"><i class="fas fa-trash-alt"></i></button>`;
-        const filesBtn = `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="event.stopPropagation();openSessionFiles('${escHtml(sid)}')" title="浏览工作目录文件" style="margin-right:4px;"><i class="fas fa-folder-open"></i></button>`;
+        const filesBtn = `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="event.stopPropagation();openSessionFiles('${escHtml(sid)}')" title="工作目录" style="margin-right:4px;"><i class="fas fa-folder-open"></i></button>`;
         return `<tr>
             <td class="col-seq">${start + i + 1}</td>
             <td><span style="font-family:monospace;font-size:0.82rem;">${escHtml(sid)}</span></td>
@@ -2642,22 +2642,31 @@ async function previewSessionFile(relPath) {
     const contentEl = document.getElementById('sessionFilePreviewContent');
     const renderEl = document.getElementById('sessionFilePreviewRender');
     const imageEl = document.getElementById('sessionFilePreviewImage');
+    const loadingEl = document.getElementById('sessionFilePreviewLoading');
     const modeBtn = document.getElementById('sessionFilePreviewModeBtn');
+    const closeBtn = document.getElementById('sessionFilePreviewCloseBtn');
+    const modalLg = document.querySelector('#sessionFilePreviewModal .modal-lg');
+    // 复位弹窗宽度与关闭按钮对齐（图片预览时收窄 + 右对齐关闭按钮）
+    if (modalLg) modalLg.classList.remove('narrow');
+    if (closeBtn) closeBtn.style.marginLeft = '';
     contentEl.style.display = 'none';
     renderEl.style.display = 'none';
     if (imageEl) imageEl.style.display = 'none';
     if (modeBtn) modeBtn.style.display = 'none';
-    contentEl.textContent = '加载中...';
-    contentEl.style.display = 'block';
+    // 加载态：用中性文字占位，避免闪现深色源码框
+    if (loadingEl) loadingEl.style.display = 'block';
     try {
         const r = await fetch(API + '/sessions/' + encodeURIComponent(_sessionFilesSessionId) + '/file-content?path=' + encodeURIComponent(relPath));
         const j = await r.json();
+        if (loadingEl) loadingEl.style.display = 'none';
         if (j.code === 0) {
             const kind = j.data && j.data.kind;
             if (kind === 'image') {
                 // 图片：内联 <img>，可滚动缩放查看
                 contentEl.style.display = 'none';
                 if (modeBtn) modeBtn.style.display = 'none';
+                if (modalLg) modalLg.classList.add('narrow');
+                if (closeBtn) closeBtn.style.marginLeft = 'auto';
                 if (imageEl) {
                     imageEl.innerHTML = '<img src="' + escHtml(j.data.content || '') + '" alt="' + escHtml(relPath) + '" style="max-width:100%;max-height:none;background:repeating-conic-gradient(#f0f0f0 0 25%, #fff 0 50%) 0 0/20px 20px;border-radius:6px;">';
                     imageEl.style.display = 'block';
