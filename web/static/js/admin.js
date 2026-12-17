@@ -1298,10 +1298,24 @@ bindFileLabel('memoryFileInput', 'memoryFileName');
 function escHtml(s) { if (!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
 // ==== Markdown 渲染预览 ====
-// 将 markdown 文本安全渲染为 HTML（marked 解析 + DOMPurify 消毒）。默认渲染模式，可切换源码。
+// 将 markdown 文本安全渲染为 HTML（marked 解析 + highlight.js 代码着色 + DOMPurify 消毒）。默认渲染模式，可切换源码。
 function renderMarkdownSafe(md) {
     if (!md) return '';
     if (window.marked && window.marked.parse) {
+        // 为代码块注入语法高亮：优先按声明的语言着色，未知/未声明语言时自动识别
+        if (window.hljs && window.marked.setOptions) {
+            try {
+                window.marked.setOptions({
+                    highlight: function (code, lang) {
+                        if (lang && window.hljs.getLanguage(lang)) {
+                            try { return window.hljs.highlight(code, { language: lang }).value; } catch (e) {}
+                        }
+                        try { return window.hljs.highlightAuto(code).value; } catch (e) {}
+                        return escHtml(code);
+                    }
+                });
+            } catch (e) {}
+        }
         const raw = window.marked.parse(String(md));
         if (window.DOMPurify && window.DOMPurify.sanitize) return window.DOMPurify.sanitize(raw);
         return raw;
