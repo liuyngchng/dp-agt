@@ -956,7 +956,7 @@ th.col-seq { text-align: center; }
 .md-render h2 { font-size: 1.35em; padding-bottom: 0.3em; border-bottom: 1px solid #d8dee4; }
 .md-render h3 { font-size: 1.15em; }
 .md-render h4 { font-size: 1em; }
-.md-render p { margin: 0.6em 0; }
+.md-render p { margin: 0.6em 0; text-indent: 2em; }
 .md-render ul, .md-render ol { margin: 0.6em 0; padding-left: 2em; }
 .md-render li { margin: 0.2em 0; }
 .md-render li + li { margin-top: 0.2em; }
