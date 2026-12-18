@@ -848,6 +848,26 @@ th.col-seq { text-align: center; }
 }
 .modal-overlay.show { display: flex; }
 
+/* 弹窗可拖动：标题栏（h3）作为拖动手柄，用 transform 做视觉偏移（不参与布局，初始仍居中） */
+.modal-overlay .modal-lg,
+.modal-overlay .modal-sm {
+    position: relative;
+    will-change: transform;
+}
+.modal-overlay .modal-lg > h3,
+.modal-overlay .modal-sm > h3 {
+    cursor: grab;
+    user-select: none;
+}
+.modal-overlay.dragging {
+    cursor: grabbing;
+    user-select: none;
+}
+.modal-overlay.dragging .modal-lg > h3,
+.modal-overlay.dragging .modal-sm > h3 {
+    cursor: grabbing;
+}
+
 .modal-lg {
     background: #fff;
     border-radius: 16px;

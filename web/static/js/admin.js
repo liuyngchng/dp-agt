@@ -108,6 +108,78 @@ function toast(msg, type) {
 // ==== Modal helpers ====
 function closeTaskModal() { document.getElementById('taskModal').classList.remove('show'); }
 
+// ==== 弹窗拖动 ====
+// 所有 .modal-overlay 内的 .modal-lg / .modal-sm 均可通过标题栏（h3）拖动。
+// 用 translate 做视觉偏移：不改变布局流、初始仍居中，松开后保留位置，关闭后重置。
+(function initModalDrag() {
+    let drag = null; // { el, startX, startY, ox, oy }
+
+    function startDrag(e, panel) {
+        if (e.button !== 0 && e.type === 'mousedown') return;
+        const overlay = panel.closest('.modal-overlay');
+        if (!overlay) return;
+        const off = getOffset(panel);
+        drag = { el: panel, startX: e.clientX, startY: e.clientY, ox: off.x, oy: off.y };
+        overlay.classList.add('dragging');
+        e.preventDefault();
+    }
+
+    function getOffset(panel) {
+        const raw = panel.getAttribute('data-drag');
+        if (!raw) return { x: 0, y: 0 };
+        try { return JSON.parse(raw); } catch { return { x: 0, y: 0 }; }
+    }
+
+    function moveDrag(e) {
+        if (!drag) return;
+        const nx = drag.ox + (e.clientX - drag.startX);
+        const ny = drag.oy + (e.clientY - drag.startY);
+        drag.el.style.translate = nx + 'px ' + ny + 'px';
+    }
+
+    function endDrag() {
+        if (!drag) return;
+        const overlay = drag.el.closest('.modal-overlay');
+        if (overlay) overlay.classList.remove('dragging');
+        // 把当前 translate 固化到 data-drag，供下次拖动累加
+        const m = (drag.el.style.translate || '0px 0px').match(/-?\d+(?:\.\d+)?/g);
+        if (m) {
+            drag.el.setAttribute('data-drag', JSON.stringify({ x: parseFloat(m[0]) || 0, y: parseFloat(m[1]) || 0 }));
+        }
+        drag = null;
+    }
+
+    function resetDrag(overlay) {
+        const panel = overlay.querySelector('.modal-lg, .modal-sm');
+        if (panel) {
+            panel.style.translate = '';
+            panel.removeAttribute('data-drag');
+        }
+    }
+
+    document.addEventListener('mousedown', function (e) {
+        const handle = e.target.closest('.modal-overlay .modal-lg > h3, .modal-overlay .modal-sm > h3');
+        if (!handle) return;
+        if (e.target.closest('button, a, input, select, textarea, label')) return;
+        startDrag(e, handle.parentElement);
+    });
+
+    document.addEventListener('mousemove', moveDrag);
+    document.addEventListener('mouseup', endDrag);
+
+    // 弹窗关闭时重置拖动偏移，下次打开回到居中
+    const observer = new MutationObserver(function (mutations) {
+        for (const m of mutations) {
+            const target = m.target;
+            if (target && target.classList && target.classList.contains('modal-overlay') && !target.classList.contains('show')) {
+                resetDrag(target);
+            }
+        }
+    });
+    observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
+})();
+
+
 // ==== 访问路径 → 功能名 缓存（用于任务/审计表格的访问路径 tooltip） ====
 let _ifaceNameMap = {};
 let _ifaceList = [];
