@@ -1686,7 +1686,11 @@ export function createAdminRouter(cfg: Config): Router {
 
     const cu = getCurrentUser(req);
     const ip = clientIp(req);
-    // 记录版本快照（内容与上一版一致会自动去重跳过）
+    // 记录「改动前」旧内容（首次改动即形成基线，可回滚到修改前）
+    promptVersionStore.add({
+      file: file!, content: current, source: 'edit', by: cu?.uname ?? null, from_ip: ip,
+    });
+    // 记录「改动后」新内容（内容与上一版一致会自动去重跳过）
     promptVersionStore.add({
       file: file!, content, source: 'edit', by: cu?.uname ?? null, from_ip: ip,
     });
