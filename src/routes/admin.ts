@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { encryptValue, decryptValue } from '../crypto.js';
 import { getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk';
 import type { RunSdkOptions, RunRequest } from '../types.js';
-import { interfacesStore, taskLogsStore, configStore, usersStore, sessionsStore, hashPasswordSync, promptConfigStore, getDb, sdkTracesStore, exportJobsStore } from '../store.js';
+import { interfacesStore, taskLogsStore, configStore, usersStore, sessionsStore, hashPasswordSync, promptConfigStore, getDb, sdkTracesStore, exportJobsStore, promptVersionStore } from '../store.js';
 import { subscribe, unsubscribe, sendSSE } from '../services/sse-bus.js';
 import { cancelTask, cancelBySessionKeyInQueue, getRunningCount, getPendingCount } from '../services/task-queue.js';
 import { getRunnerByName, getRunnerById, getRunnerHttpConfig, getRunnersOverview, markDispatched, markFinished } from '../services/dispatcher.js';
@@ -123,6 +123,7 @@ export function createAdminRouter(cfg: Config): Router {
   router.use('/admin/prompt-tar', adminOnlyMiddleware);
   router.use('/admin/prompt-preview', adminOnlyMiddleware);
   router.use('/admin/prompt-file', adminOnlyMiddleware);
+  router.use('/admin/prompt-version', adminOnlyMiddleware);
   router.use('/admin/memory', adminOnlyMiddleware);
   router.use('/admin/data-tables', adminOnlyMiddleware);
   router.use('/admin/cache', adminOnlyMiddleware);
@@ -1380,6 +1381,49 @@ export function createAdminRouter(cfg: Config): Router {
     });
   }
 
+  /** 枚举 prompts/ 目录下所有 .md 文件（相对路径，含 sections/ 与 claude-md.md），用于快照与回滚写盘。 */
+  function listPromptMdFiles(): Record<string, string> {
+    const promptsDir = resolve(process.cwd(), 'prompts');
+    const out: Record<string, string> = {};
+    if (!existsSync(promptsDir)) return out;
+    const walk = (dir: string, prefix: string) => {
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        const rel = prefix + entry;
+        const st = statSync(full);
+        if (st.isDirectory()) walk(full, rel + '/');
+        else if (st.isFile() && entry.endsWith('.md')) {
+          try { out[rel] = readFileSync(full, 'utf8'); } catch { /* skip */ }
+        }
+      }
+    };
+    walk(promptsDir, '');
+    return out;
+  }
+
+  /** 回滚后刷新内存缓存与 DB 路径映射，并记录版本快照。 */
+  function afterPromptWrite(changedFiles: string[], source: 'upload' | 'rollback', batchId: string | null, batchLabel: string | null, cu: { uname?: string | null } | undefined, ip: string): void {
+    const pfs = rescanPromptsDir();
+    syncInterfacesFromPrompts(pfs.map(pf => ({ filename: pf.filename, path: pf.path, name: pf.name })));
+    for (const rel of changedFiles) {
+      const cur = (() => {
+        const promptsDir = resolve(process.cwd(), 'prompts');
+        try { return readFileSync(join(promptsDir, rel), 'utf8'); } catch { return null; }
+      })();
+      if (cur === null) continue;
+      promptVersionStore.add({
+        file: rel,
+        content: cur,
+        source,
+        batch_id: batchId,
+        batch_label: batchLabel,
+        stage: 'after',
+        by: cu?.uname ?? null,
+        from_ip: ip,
+      });
+    }
+  }
+
   // Upload
   router.post('/admin/prompt-tar/upload', uploadTar.single('file'), async (req: Request, res: Response) => {
     const file = req.file;
@@ -1428,6 +1472,23 @@ export function createAdminRouter(cfg: Config): Router {
 
     // 替换 prompts/ 目录
     const promptsDir = resolve(process.cwd(), 'prompts');
+    const cu = getCurrentUser(req);
+    const ip = clientIp(req);
+    // 批次 ID + 标签（整批回滚用）
+    const batchId = uuidv4();
+    const batchLabel = new Date().toLocaleString('zh-CN', { hour12: false });
+
+    // 上传前：对「将被修改或删除」的文件做 before 快照（整目录覆盖）。
+    // 只快照实际会变的文件，避免噪声；force=true 保证即使内容等于 DB 最新版也保留 before 供回滚。
+    const beforeSnapshot = listPromptMdFiles();
+    for (const [rel, content] of Object.entries(beforeSnapshot)) {
+      const inArchive = Object.prototype.hasOwnProperty.call(files, rel);
+      if (inArchive && files[rel] === content) continue; // 未变化
+      promptVersionStore.add({
+        file: rel, content, source: 'upload', batch_id: batchId, batch_label: batchLabel, stage: 'before', by: cu?.uname ?? null, from_ip: ip, force: true,
+      });
+    }
+
     try {
       if (existsSync(promptsDir)) {
         rmSync(promptsDir, { recursive: true, force: true });
@@ -1439,19 +1500,16 @@ export function createAdminRouter(cfg: Config): Router {
         writeFileSync(dest, content);
       }
     } catch (err) {
-      const cu = getCurrentUser(req);
-      log.error({ by: cu?.uname, from_ip: clientIp(req), err }, 'prompt_archive_write_failed');
+      log.error({ by: cu?.uname, from_ip: ip, err }, 'prompt_archive_write_failed');
       res.status(500).json({ code: 1001, message: '写入提示词目录失败，请检查服务端目录权限' });
       return;
     }
 
-    // 重新扫描并同步 agent_interfaces 表
-    const pfs = rescanPromptsDir();
-    syncInterfacesFromPrompts(pfs.map(pf => ({ filename: pf.filename, path: pf.path, name: pf.name })));
+    // 上传后：对本次包内文件做 after 快照（去重：内容与上一版一致会自动跳过）
+    afterPromptWrite(Object.keys(files), 'upload', batchId, batchLabel, cu, ip);
 
     const fileList = Object.keys(files);
-    const cu = getCurrentUser(req);
-    log.info({ by: cu?.uname, from_ip: clientIp(req), files: fileList, warnings }, 'prompt_archive_uploaded');
+    log.info({ by: cu?.uname, from_ip: ip, files: fileList, warnings }, 'prompt_archive_uploaded');
     res.json({ code: 0, data: { files: fileList, total: fileList.length, warnings } });
   });
 
@@ -1627,13 +1685,141 @@ export function createAdminRouter(cfg: Config): Router {
     syncInterfacesFromPrompts(pfs.map(pf => ({ filename: pf.filename, path: pf.path, name: pf.name })));
 
     const cu = getCurrentUser(req);
+    const ip = clientIp(req);
+    // 记录版本快照（内容与上一版一致会自动去重跳过）
+    promptVersionStore.add({
+      file: file!, content, source: 'edit', by: cu?.uname ?? null, from_ip: ip,
+    });
     // 脱敏：只记文件路径与操作人，不落内容
-    log.info({ by: cu?.uname, from_ip: clientIp(req), file, force: !!force }, 'prompt_file_updated');
+    log.info({ by: cu?.uname, from_ip: ip, file, force: !!force }, 'prompt_file_updated');
     res.json({
       code: 0,
       message: '保存成功',
       data: { file, hash: createHash('sha256').update(content, 'utf8').digest('hex') },
     });
+  });
+
+  // ═══════════════════════════════════════════════════════════════════
+  // Prompt Version — 提示词历史版本（回溯）
+  // ═══════════════════════════════════════════════════════════════════
+
+  /** 历史版本列表（不含 content，轻量）。 */
+  router.get('/admin/prompt-version', (req: Request, res: Response) => {
+    const file = req.query.file as string | undefined;
+    if (!file) {
+      res.status(400).json({ code: 1001, message: '缺少 file 参数' });
+      return;
+    }
+    // 校验文件路径合法性（复用在线编辑的路径规则）
+    const fullPath = resolveEditablePromptFile(file);
+    if (!fullPath) {
+      res.status(400).json({ code: 1001, message: '仅支持查询访问路径下的 .md 文件' });
+      return;
+    }
+    res.json({ code: 0, data: { versions: promptVersionStore.listForFileMeta(file) } });
+  });
+
+  /** 单个版本详情（含 content）。 */
+  router.get('/admin/prompt-version/:id', (req: Request, res: Response) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ code: 1001, message: '无效的版本 ID' });
+      return;
+    }
+    const v = promptVersionStore.get(id);
+    if (!v) {
+      res.status(404).json({ code: 1001, message: '版本不存在' });
+      return;
+    }
+    res.json({ code: 0, data: { version: v } });
+  });
+
+  /** 上传批次列表（整批回滚选择）。 */
+  router.get('/admin/prompt-version/batches', (_req: Request, res: Response) => {
+    res.json({ code: 0, data: { batches: promptVersionStore.listBatches() } });
+  });
+
+  /** 回滚单个文件到指定版本。 */
+  router.post('/admin/prompt-version/rollback', (req: Request, res: Response) => {
+    const { file, version_id } = req.body as { file?: string; version_id?: number };
+    if (!file || !version_id) {
+      res.status(400).json({ code: 1001, message: '缺少 file / version_id' });
+      return;
+    }
+    const fullPath = resolveEditablePromptFile(file);
+    if (!fullPath) {
+      res.status(400).json({ code: 1001, message: '仅支持回滚访问路径下的 .md 文件' });
+      return;
+    }
+    const target = promptVersionStore.get(Number(version_id));
+    if (!target || target.file !== file) {
+      res.status(404).json({ code: 1001, message: '版本不存在或与文件不匹配' });
+      return;
+    }
+    const cu = getCurrentUser(req);
+    const ip = clientIp(req);
+    try {
+      writeFileSync(fullPath, target.content, 'utf8');
+    } catch (err) {
+      log.error({ file, err }, 'prompt_version_rollback_write_failed');
+      res.status(500).json({ code: 1001, message: '回滚写入失败，请检查服务端目录权限' });
+      return;
+    }
+    // 回滚本身作为新版本追加（source=rollback），刷新缓存/DB
+    afterPromptWrite([file], 'rollback', null, null, cu, ip);
+    log.info({ by: cu?.uname, from_ip: ip, file, version_id, to_hash: target.content_hash }, 'prompt_version_rollback');
+    res.json({ code: 0, message: '回滚成功', data: { file, version_id } });
+  });
+
+  /** 回滚整个上传批次（回到该批次上传前的状态）。 */
+  router.post('/admin/prompt-version/rollback-batch', (req: Request, res: Response) => {
+    const { batch_id } = req.body as { batch_id?: string };
+    if (!batch_id) {
+      res.status(400).json({ code: 1001, message: '缺少 batch_id' });
+      return;
+    }
+    const versions = promptVersionStore.listForBatch(batch_id);
+    if (versions.length === 0) {
+      res.status(404).json({ code: 1001, message: '批次不存在或已过期' });
+      return;
+    }
+    // 仅取该批次每个文件的 before 快照
+    const beforeByFile = new Map<string, string>();
+    for (const v of versions) {
+      if (v.stage === 'before') beforeByFile.set(v.file, v.content);
+    }
+    if (beforeByFile.size === 0) {
+      res.status(400).json({ code: 1001, message: '该批次无 before 快照，无法回滚' });
+      return;
+    }
+    const cu = getCurrentUser(req);
+    const ip = clientIp(req);
+    const changedFiles: string[] = [];
+    try {
+      // 回滚 = 恢复 before 内容；对上传前不存在（本次新增）的文件删除
+      const promptsDir = resolve(process.cwd(), 'prompts');
+      for (const [file, content] of beforeByFile.entries()) {
+        const dest = join(promptsDir, file);
+        mkdirSync(join(dest, '..'), { recursive: true });
+        writeFileSync(dest, content, 'utf8');
+        changedFiles.push(file);
+      }
+      // 该批次内 after 存在但 before 不存在的文件 = 本次新增，回滚时应删除
+      const afterFiles = versions.filter(v => v.stage === 'after').map(v => v.file);
+      for (const f of afterFiles) {
+        if (!beforeByFile.has(f)) {
+          const dest = join(promptsDir, f);
+          try { rmSync(dest, { force: true }); } catch { /* */ }
+        }
+      }
+    } catch (err) {
+      log.error({ batch_id, err }, 'prompt_version_batch_rollback_failed');
+      res.status(500).json({ code: 1001, message: '批次回滚失败，请检查服务端目录权限' });
+      return;
+    }
+    afterPromptWrite(changedFiles, 'rollback', null, null, cu, ip);
+    log.info({ by: cu?.uname, from_ip: ip, batch_id, files: changedFiles }, 'prompt_version_batch_rollback');
+    res.json({ code: 0, message: '批次回滚成功', data: { batch_id, files: changedFiles } });
   });
 
   // ═══════════════════════════════════════════════════════════════

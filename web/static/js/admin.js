@@ -194,6 +194,7 @@ function switchInterfaceTab(name) {
     });
     if (name === 'templates') loadPreview();
     else if (name === 'placeholder-preview') loadConfigKeys();
+    else if (name === 'manage') loadPromptBatches();
 }
 
 // ==== 记忆管理 ====
@@ -931,6 +932,7 @@ function _applyPromptView() {
     const closeBtn = document.getElementById('promptPreviewCloseBtn'); // 顶部关闭/取消
     const vars = document.getElementById('promptPreviewVars');
     const btn = document.getElementById('promptPreviewModeBtn');
+    const historyBtn = document.getElementById('promptPreviewHistoryBtn');
 
     const isRender = _promptEditState.viewMode === 'render';
     const editing = !isRender && _promptEditState.editing;
@@ -941,6 +943,12 @@ function _applyPromptView() {
     editBar.style.display = (!isRender && editing) ? 'flex' : 'none';
     if (saveBtn) saveBtn.style.display = (!isRender && editing) ? 'inline-block' : 'none';
     if (vars) vars.style.display = (isRender && _promptEditState.hasVars) ? 'block' : 'none';
+
+    // 历史按钮：仅管理员 + 可编辑文件 + 预览态显示
+    if (historyBtn) {
+        const showHistory = _isAdmin && isEditablePromptFile(_promptEditState.file) && isRender;
+        historyBtn.style.display = showHistory ? 'inline-block' : 'none';
+    }
 
     // 编辑态下「关闭」改名为「取消」：放弃改动并回到预览态；预览态才是真正关闭弹窗
     if (closeBtn) closeBtn.textContent = (!isRender && editing) ? '取消' : '关闭';
@@ -1086,6 +1094,137 @@ function closePromptPreview() {
         return;
     }
     document.getElementById('promptPreviewModal').classList.remove('show');
+}
+
+// ==== 提示词历史版本（回溯） ====
+
+let _promptHistoryState = { file: '' };
+
+function openPromptHistory() {
+    const file = _promptEditState.file;
+    if (!file) return toast('未定位到文件', 'error');
+    _promptHistoryState.file = file;
+    document.getElementById('promptHistoryTitle').textContent = file;
+    document.getElementById('promptHistoryContent').innerHTML = '<div style="color:#999;text-align:center;padding:32px;">加载中...</div>';
+    document.getElementById('promptHistoryModal').classList.add('show');
+    loadPromptHistoryContent(file);
+}
+
+function closePromptHistory() {
+    document.getElementById('promptHistoryModal').classList.remove('show');
+}
+
+async function loadPromptHistoryContent(file) {
+    const el = document.getElementById('promptHistoryContent');
+    try {
+        const res = await fetch(API + '/prompt-version?file=' + encodeURIComponent(file));
+        const json = await res.json();
+        if (json.code !== 0) { el.innerHTML = '<div style="color:#e53e3e;text-align:center;padding:32px;">' + escHtml(json.message || '加载失败') + '</div>'; return; }
+        const versions = (json.data && json.data.versions) || [];
+        if (versions.length === 0) {
+            el.innerHTML = '<div style="color:#999;text-align:center;padding:32px;">暂无历史版本（该文件尚未有过改动）</div>';
+            return;
+        }
+        const sourceLabel = { edit: '在线编辑', upload: '文件包上传', rollback: '回滚' };
+        el.innerHTML = versions.map(function (v) {
+            const src = sourceLabel[v.source] || v.source || '-';
+            const stageTag = v.stage === 'before' ? '<span style="font-size:0.72rem;background:#e8f5e9;color:#2e7d32;padding:1px 6px;border-radius:4px;">上传前</span>'
+                : v.stage === 'after' ? '<span style="font-size:0.72rem;background:#fff3e0;color:#e65100;padding:1px 6px;border-radius:4px;">上传后</span>' : '';
+            return '<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #f0f0f0;">'
+                + '<span style="font-family:monospace;color:#2c3e50;">v' + v.version + '</span>'
+                + '<span style="color:#888;font-size:0.82rem;">' + fmtTs(v.created_at) + '</span>'
+                + '<span style="color:#888;font-size:0.82rem;">' + src + '</span>'
+                + stageTag
+                + (v.by ? '<span style="color:#888;font-size:0.82rem;">' + escHtml(v.by) + '</span>' : '')
+                + '<span style="margin-left:auto;display:flex;gap:8px;">'
+                + '<button type="button" class="cfg-btn-sm" onclick="viewPromptVersion(' + v.id + ')">查看</button>'
+                + '<button type="button" class="cfg-btn-sm" onclick="rollbackPromptVersion(' + v.id + ')">回滚到此版本</button>'
+                + '</span></div>';
+        }).join('');
+    } catch (err) {
+        el.innerHTML = '<div style="color:#e53e3e;text-align:center;padding:32px;">加载失败: ' + escHtml(err.message) + '</div>';
+    }
+}
+
+async function viewPromptVersion(id) {
+    try {
+        const res = await fetch(API + '/prompt-version/' + id);
+        const json = await res.json();
+        if (json.code !== 0) { toast(json.message || '读取失败', 'error'); return; }
+        const v = json.data && json.data.version;
+        if (!v) return toast('版本不存在', 'error');
+        // 复用现有预览弹窗展示该版本内容
+        showPromptPreview(_promptHistoryState.file, v.content || '', [], true);
+        closePromptHistory();
+        toast('正在查看版本 v' + v.version + '（只读）');
+    } catch (err) {
+        toast('读取失败: ' + err.message, 'error');
+    }
+}
+
+async function rollbackPromptVersion(id) {
+    const file = _promptHistoryState.file;
+    if (!file) return;
+    if (!confirm('确定回滚「' + file + '」到此版本？当前内容会被覆盖，回滚会作为新版本记录。')) return;
+    try {
+        const res = await fetch(API + '/prompt-version/rollback', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ file: file, version_id: id }),
+        });
+        const json = await res.json();
+        if (json.code !== 0) { toast(json.message || '回滚失败', 'error'); return; }
+        toast('回滚成功，下一个新任务生效');
+        closePromptHistory();
+        await loadPreview();
+    } catch (err) {
+        toast('回滚失败: ' + err.message, 'error');
+    }
+}
+
+// ==== 上传批次历史（整批回滚） ====
+
+async function loadPromptBatches() {
+    const tbody = document.getElementById('promptBatchesTbody');
+    tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:#999;padding:16px;">加载中...</td></tr>';
+    try {
+        const res = await fetch(API + '/prompt-version/batches');
+        const json = await res.json();
+        if (json.code !== 0) { tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:#e53e3e;padding:16px;">' + escHtml(json.message || '加载失败') + '</td></tr>'; return; }
+        const batches = (json.data && json.data.batches) || [];
+        if (batches.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:#999;padding:16px;">暂无上传批次历史</td></tr>';
+            return;
+        }
+        tbody.innerHTML = batches.map(function (b) {
+            return '<tr>'
+                + '<td class="col-date">' + fmtTs(b.created_at) + '</td>'
+                + '<td>' + b.file_count + '</td>'
+                + '<td>' + escHtml(b.batch_label || '-') + '</td>'
+                + '<td class="col-action"><button type="button" class="cfg-btn-danger-sm" onclick="rollbackPromptBatch(\'' + escJs(b.batch_id) + '\')">整批回滚</button></td>'
+                + '</tr>';
+        }).join('');
+    } catch (err) {
+        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:#e53e3e;padding:16px;">加载失败: ' + escHtml(err.message) + '</td></tr>';
+    }
+}
+
+async function rollbackPromptBatch(batchId) {
+    if (!confirm('确定回滚整个上传批次？将恢复到该批次上传前的提示词状态，回滚会作为新版本记录。')) return;
+    try {
+        const res = await fetch(API + '/prompt-version/rollback-batch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ batch_id: batchId }),
+        });
+        const json = await res.json();
+        if (json.code !== 0) { toast(json.message || '回滚失败', 'error'); return; }
+        toast('批次回滚成功，下一个新任务生效');
+        await loadPromptBatches();
+        await loadPreview();
+    } catch (err) {
+        toast('回滚失败: ' + err.message, 'error');
+    }
 }
 
 // ==== Tasks (server-side pagination) ====

@@ -3,13 +3,14 @@ import { join } from 'node:path';
 import { readdirSync, rmSync, existsSync, readFileSync } from 'node:fs';
 import { v4 as uuid } from 'uuid';
 import bcrypt from 'bcryptjs';
+import { createHash } from 'node:crypto';
 import { nowReadable, nowTs, fmtLocalTs } from './time.js';
 import {
   encryptValue,
   decryptValue,
   initCrypto,
 } from './crypto.js';
-import type { AgentInterface, TaskLog, TaskStatus, User, Session, SdkTrace, Runner, RunnerStatus, ExportJob } from './types.js';
+import type { AgentInterface, TaskLog, TaskStatus, User, Session, SdkTrace, Runner, RunnerStatus, ExportJob, PromptVersion } from './types.js';
 import type { EncryptedValue } from './crypto.js';
 
 let db: Database.Database;
@@ -131,6 +132,23 @@ export function initStore(dataDir: string): Database.Database {
       created_ts    INTEGER,
       finished_at   TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS prompt_versions (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      file         TEXT NOT NULL,
+      version      INTEGER NOT NULL,
+      content      TEXT NOT NULL,
+      content_hash TEXT NOT NULL,
+      prev_hash    TEXT,
+      batch_id     TEXT,
+      batch_label  TEXT,
+      source       TEXT NOT NULL DEFAULT 'edit',
+      stage        TEXT,
+      by           TEXT,
+      from_ip      TEXT,
+      created_ts   INTEGER NOT NULL,
+      created_at   TEXT
+    );
   `);
 
   // ── migrations ──
@@ -184,6 +202,9 @@ export function initStore(dataDir: string): Database.Database {
   // 按标题 / 会话分组精确检索
   try { db.exec(`CREATE INDEX IF NOT EXISTS idx_task_logs_title ON task_logs(title)`); } catch { /* */ }
   try { db.exec(`CREATE INDEX IF NOT EXISTS idx_task_logs_session_key ON task_logs(session_key)`); } catch { /* */ }
+  // 提示词历史版本：按文件查历史、按批次整批回溯
+  try { db.exec(`CREATE INDEX IF NOT EXISTS idx_prompt_versions_file ON prompt_versions(file, version DESC)`); } catch { /* */ }
+  try { db.exec(`CREATE INDEX IF NOT EXISTS idx_prompt_versions_batch ON prompt_versions(batch_id)`); } catch { /* */ }
   // 同一 session_key 至多一条 active 会话（NULL 不参与互斥，表示不复用、每次新建）
   try { db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_active_key ON sessions(session_key) WHERE status = 'active' AND session_key IS NOT NULL`); } catch { /* */ }
 
@@ -409,6 +430,120 @@ export const interfacesStore = {
   },
   remove(id: string): boolean {
     return db.prepare('DELETE FROM agent_interfaces WHERE id = ?').run(id).changes > 0;
+  },
+};
+
+// ═══════════════════════════════════════════════════════════════════
+// Prompt Versions — prompts/ 下 .md 的改动快照（回溯用）
+// 策略：内容去重 + 单文件 100 版 + 批次 50 批 + 180 天时间窗兜底
+// ═══════════════════════════════════════════════════════════════════
+
+const PROMPT_VERSION_MAX_PER_FILE = 100;   // 每文件最多保留版本数
+const PROMPT_VERSION_MAX_BATCHES = 50;      // 最多保留上传批次数
+const PROMPT_VERSION_MAX_AGE_MS = 180 * 24 * 3600 * 1000; // 180 天
+
+export const promptVersionStore = {
+  /** 记录一个版本快照。内容与上一版一致时跳过（去重）；force=true 时强制写入（如上传前 before 快照）。 */
+  add(p: {
+    file: string;
+    content: string;
+    source: PromptVersion['source'];
+    batch_id?: string | null;
+    batch_label?: string | null;
+    stage?: PromptVersion['stage'];
+    by?: string | null;
+    from_ip?: string | null;
+    force?: boolean;
+  }): PromptVersion | null {
+    const hash = createHash('sha256').update(p.content, 'utf8').digest('hex');
+    const last = db.prepare(
+      'SELECT content_hash FROM prompt_versions WHERE file = ? ORDER BY version DESC LIMIT 1'
+    ).get(p.file) as { content_hash: string } | undefined;
+
+    // 内容没变就不产生新版本（before 快照需保留上传前状态，不受此限制）
+    if (!p.force && last && last.content_hash === hash) return null;
+
+    const nextVersion = last
+      ? (db.prepare('SELECT MAX(version) AS v FROM prompt_versions WHERE file = ?').get(p.file) as { v: number }).v + 1
+      : 1;
+    const now = nowTs();
+    const nowStr = nowReadable();
+    db.prepare(
+      `INSERT INTO prompt_versions
+       (file, version, content, content_hash, prev_hash, batch_id, batch_label, source, stage, by, from_ip, created_ts, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      p.file, nextVersion, p.content, hash, last?.content_hash ?? null,
+      p.batch_id ?? null, p.batch_label ?? null, p.source,
+      p.stage ?? null,
+      p.by ?? null, p.from_ip ?? null, now, nowStr
+    );
+
+    const created = db.prepare('SELECT * FROM prompt_versions WHERE id = last_insert_rowid()').get() as PromptVersion;
+    this.prune(p.file, p.batch_id ?? null);
+    return created;
+  },
+
+  /** 裁剪：单文件按版本数裁、上传批次按批次数裁、全表按时间窗裁。 */
+  prune(file: string, batchId: string | null): void {
+    // 单文件超过上限 → 裁最旧（保留最新 N 版）
+    db.prepare(
+      `DELETE FROM prompt_versions WHERE file = ? AND id NOT IN (
+         SELECT id FROM prompt_versions WHERE file = ? ORDER BY version DESC LIMIT ?
+       )`
+    ).run(file, file, PROMPT_VERSION_MAX_PER_FILE);
+
+    // 上传批次超过上限 → 整批裁最旧（按批次首条时间排序）
+    if (batchId) {
+      const batchRows = db.prepare(
+        'SELECT batch_id FROM prompt_versions WHERE batch_id IS NOT NULL GROUP BY batch_id ORDER BY MIN(created_ts) DESC'
+      ).all() as Array<{ batch_id: string }>;
+      if (batchRows.length > PROMPT_VERSION_MAX_BATCHES) {
+        const toDelete = batchRows.slice(PROMPT_VERSION_MAX_BATCHES).map(r => r.batch_id);
+        const stmt = db.prepare('DELETE FROM prompt_versions WHERE batch_id = ?');
+        for (const b of toDelete) stmt.run(b);
+      }
+    }
+
+    // 全表时间窗兜底：仅裁非最新版本（避免把某文件唯一版本裁掉后无历史可回溯）
+    const cutoff = nowTs() - PROMPT_VERSION_MAX_AGE_MS;
+    db.prepare(
+      `DELETE FROM prompt_versions WHERE created_ts < ? AND id NOT IN (
+         SELECT id FROM prompt_versions pv
+         WHERE pv.id = (SELECT pv2.id FROM prompt_versions pv2 WHERE pv2.file = pv.file ORDER BY pv2.version DESC LIMIT 1)
+       )`
+    ).run(cutoff);
+  },
+
+  /** 某文件的历史版本列表（含内容，用于预览）。 */
+  listForFile(file: string): Array<PromptVersion & { content: string }> {
+    return db.prepare('SELECT * FROM prompt_versions WHERE file = ? ORDER BY version DESC').all(file) as Array<PromptVersion & { content: string }>;
+  },
+
+  /** 某文件的历史版本列表（不含 content，用于列表页轻量加载）。 */
+  listForFileMeta(file: string): Array<Omit<PromptVersion, 'content'>> {
+    return db.prepare(
+      'SELECT id, file, version, content_hash, prev_hash, batch_id, batch_label, source, stage, by, from_ip, created_ts, created_at FROM prompt_versions WHERE file = ? ORDER BY version DESC'
+    ).all(file) as Array<Omit<PromptVersion, 'content'>>;
+  },
+
+  /** 按版本 id 取单条（含内容）。 */
+  get(id: number): PromptVersion | undefined {
+    return db.prepare('SELECT * FROM prompt_versions WHERE id = ?').get(id) as PromptVersion | undefined;
+  },
+
+  /** 某上传批次的所有版本（含内容），用于整批回滚。 */
+  listForBatch(batchId: string): Array<PromptVersion & { content: string }> {
+    return db.prepare('SELECT * FROM prompt_versions WHERE batch_id = ? ORDER BY file, version DESC').all(batchId) as Array<PromptVersion & { content: string }>;
+  },
+
+  /** 列出所有上传批次（去重，含该批文件数/时间/标签），供整批回滚选择。 */
+  listBatches(): Array<{ batch_id: string; batch_label: string | null; file_count: number; created_ts: number; created_at: string }> {
+    return db.prepare(
+      `SELECT batch_id, MAX(batch_label) AS batch_label, COUNT(*) AS file_count, MIN(created_ts) AS created_ts, MIN(created_at) AS created_at
+       FROM prompt_versions WHERE batch_id IS NOT NULL
+       GROUP BY batch_id ORDER BY created_ts DESC`
+    ).all() as Array<{ batch_id: string; batch_label: string | null; file_count: number; created_ts: number; created_at: string }>;
   },
 };
 

@@ -126,6 +126,26 @@ export interface QueueItem {
 }
 
 // ============================================================
+// 提示词历史版本（prompts/ 下 .md 的改动快照，供回溯）
+// ============================================================
+export interface PromptVersion {
+  id: number;              // 自增主键
+  file: string;            // 相对路径，如 doc/classify.md
+  version: number;         // 该文件自增版本号
+  content: string;         // 该版本完整内容
+  content_hash: string;    // sha256 去重用
+  prev_hash: string | null;// 上一版内容哈希（回溯链）
+  batch_id: string | null; // 上传批次 ID（整批回滚用）
+  batch_label: string | null;
+  source: 'edit' | 'upload' | 'rollback';
+  stage: 'before' | 'after' | null;  // 上传批次内的 before/after；非上传为 null
+  by: string | null;       // 操作人
+  from_ip: string | null;
+  created_ts: number;      // Unix 毫秒时间戳
+  created_at: string;      // 本地时间
+}
+
+// ============================================================
 // 用户
 // ============================================================
 export interface User {

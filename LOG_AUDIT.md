@@ -23,6 +23,8 @@
 | `auth_login_account_locked` / `auth_login_ip_locked`         | 登录触发锁定（账号 / IP 维度） | `username` / `ip`、`fails`、`lockLevel`（阶梯档位）       |
 | `user_login` / `user_logout_and_tokens_invalidated`          | 登录成功 / 登出（旧 token 失效） | `user`                                                  |
 | `prompt_file_updated`                                        | 在线保存提示词 `.md`（写回磁盘） | `file`、`by`、`from_ip`、`force`                         |
+| `prompt_version_rollback`                                    | 单文件提示词回滚到历史版本      | `file`、`version_id`、`to_hash`、`by`、`from_ip`          |
+| `prompt_version_batch_rollback`                              | 整批回滚上传的提示词包          | `batch_id`、`files`、`by`、`from_ip`                      |
 
 > 说明：`SDK` 的**最终输出正文**不落日志文件（只记长度 `outputLen`），完整结果存于数据库 `task_logs.sdk_output`，可在管理后台的「任务」/「数据表」页面查看。
 
