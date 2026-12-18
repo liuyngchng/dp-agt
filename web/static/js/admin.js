@@ -196,6 +196,14 @@ async function refreshIfaceNameMap() {
         _setIfaceNameMap(Array.isArray(json.data) ? json.data : []);
     } catch (_) { /* 加载失败则 tooltip 仅显示路径 */ }
 }
+// 提示词内容变化后，刷新「访问路径」缓存与表格（若当前可见），保证与模板管理一致
+async function refreshIfaceView() {
+    await refreshIfaceNameMap();
+    const section = document.getElementById('section-paths');
+    if (section && section.classList.contains('active')) {
+        await loadInterfaces();
+    }
+}
 // 返回用于 title 的提示文本：有功能名时显示功能名，否则仅路径
 function ifacePathTip(path) {
     const p = path || '';
@@ -835,6 +843,7 @@ async function uploadTar() {
     }
     toast('Prompt 文件包已上传');
     await loadPreview();
+    await refreshIfaceView();
 }
 
 // 下载 tar
@@ -1133,6 +1142,7 @@ async function savePromptEdit(force) {
         _applyPromptView();
         // 刷新预览列表，保证文件树与缓存内容一致
         await loadPreview();
+        await refreshIfaceView();
     } catch (err) {
         toast('保存失败: ' + err.message, 'error');
     }
@@ -1266,6 +1276,7 @@ async function rollbackPromptVersion(id) {
         closePromptHistory();
         await loadPreview();
         await refreshOpenPromptPreview(file);
+        await refreshIfaceView();
     } catch (err) {
         toast('回滚失败: ' + err.message, 'error');
     }
@@ -1313,6 +1324,7 @@ async function rollbackPromptBatch(batchId) {
         await loadPreview();
         // 若当前预览的文件在本次批次中，刷新它（refreshOpenPromptPreview 内部会校验 modal 是否打开）
         await refreshOpenPromptPreview(_promptEditState.file);
+        await refreshIfaceView();
     } catch (err) {
         toast('回滚失败: ' + err.message, 'error');
     }
