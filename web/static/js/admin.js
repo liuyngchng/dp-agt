@@ -925,6 +925,22 @@ function openPromptPreview(idx) {
     showPromptPreview(p.file, p.raw || '', p.variables || []);
 }
 
+// 回滚/上传后：若预览弹窗正开着且是当前文件，用最新内容刷新它（避免关掉重开）
+async function refreshOpenPromptPreview(file) {
+    const modal = document.getElementById('promptPreviewModal');
+    if (!modal || !modal.classList.contains('show')) return;
+    if (!file || _promptEditState.file !== file) return;
+    try {
+        const res = await fetch(API + '/prompt-file?file=' + encodeURIComponent(file));
+        const json = await res.json();
+        if (json.code !== 0 || !json.data) return;
+        // 刷新预览态内容（回滚时预览必为 render 态，历史按钮只在 render 态可见）
+        document.getElementById('promptPreviewRender').innerHTML = renderMarkdownSafe(json.data.content || '');
+        document.getElementById('promptPreviewContent').textContent = json.data.content || '';
+        document.getElementById('promptPreviewEditor').value = '';
+    } catch (_) { /* 刷新失败不阻塞 */ }
+}
+
 // 从访问路径表直接预览（普通用户亦可用，接口返回自带 prompt 内容）
 function previewInterfaceByPath(path) {
     const iface = (_ifaceList || []).find(i => i.path === path);
@@ -1249,6 +1265,7 @@ async function rollbackPromptVersion(id) {
         toast('回滚成功，下一个新任务生效');
         closePromptHistory();
         await loadPreview();
+        await refreshOpenPromptPreview(file);
     } catch (err) {
         toast('回滚失败: ' + err.message, 'error');
     }
@@ -1294,6 +1311,8 @@ async function rollbackPromptBatch(batchId) {
         toast('批次回滚成功，下一个新任务生效');
         await loadPromptBatches();
         await loadPreview();
+        // 若当前预览的文件在本次批次中，刷新它（refreshOpenPromptPreview 内部会校验 modal 是否打开）
+        await refreshOpenPromptPreview(_promptEditState.file);
     } catch (err) {
         toast('回滚失败: ' + err.message, 'error');
     }
