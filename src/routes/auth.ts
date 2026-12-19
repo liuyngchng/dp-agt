@@ -6,9 +6,9 @@ import { loginGuard, recordLoginFailure, recordLoginSuccess, clientIp } from './
 
 const log = getLogger();
 
-// Token 有效期：持久化密钥 7 天，临时密钥 2h
-const LONG_TTL = 7 * 24 * 3600;
-const SHORT_TTL = 2 * 3600;
+// 登录态滑动窗口：最后一次使用后 2 小时失效。
+// Cookie 同时改为「会话 Cookie」（不设 maxAge/expires），浏览器关闭即失效。
+const SLIDING_TTL = 2 * 3600;
 const MUST_CHANGE_PWD_WINDOW = 2 * 3600; // 2h 内必须改密码
 
 // 模块级缓存：确保同一进程内密钥一致（容器重启则重新生成）
@@ -25,9 +25,9 @@ function getOrCreateSecret(): { secret: Buffer; temporary: boolean } {
     _cachedSecret = { secret: Buffer.from(persisted, 'hex'), temporary: false };
     return _cachedSecret;
   }
-  // 临时密钥（2h 有效），admin 改密码后持久化
+  // 临时密钥：容器重启后重新生成，已签发 token 会全部失效；admin 改密码后持久化
   const random = randomBytes(32);
-  log.warn({}, 'auth_auto_generated_key — 使用临时随机密钥（token 2h 有效），admin 修改密码后自动持久化');
+  log.warn({}, 'auth_auto_generated_key — 使用临时随机密钥（容器重启后 token 失效），admin 修改密码后自动持久化');
   _cachedSecret = { secret: random, temporary: true };
   return _cachedSecret;
 }
@@ -55,14 +55,13 @@ interface TokenPayload {
   salt: string;
 }
 
-function signToken(userId: number, username: string, role: number, userVersion: number, secret: Buffer, temporary: boolean): string {
-  const ttl = temporary ? SHORT_TTL : LONG_TTL;
+function signToken(userId: number, username: string, role: number, userVersion: number, secret: Buffer): string {
   const payload: TokenPayload = {
     uid: userId,
     uname: username,
     role,
     uv: userVersion,
-    exp: Math.floor(Date.now() / 1000) + ttl,
+    exp: Math.floor(Date.now() / 1000) + SLIDING_TTL,
     salt: randomBytes(6).toString('hex'),
   };
   const data = Buffer.from(JSON.stringify(payload)).toString('hex');
@@ -128,11 +127,24 @@ function getUserFromBearer(req: Request): TokenPayload | null {
   return verifyToken(token, secret);
 }
 
+/** 以 payload 重新签发 token 并写回会话 Cookie（滑动窗口：每次成功认证都刷新 2h 有效期） */
+function setAuthCookie(res: Response, user: TokenPayload): string {
+  const { secret } = getOrCreateSecret();
+  const token = signToken(user.uid, user.uname, user.role, user.uv, secret);
+  res.cookie('auth_token', token, {
+    httpOnly: true,
+    secure: true,
+    path: '/',
+    sameSite: 'lax',
+  });
+  return token;
+}
+
 // ============================================================
 // 中间件
 // ============================================================
 
-/** Web 页面认证中间件（Cookie，未登录跳转 /login） */
+/** Web 页面认证中间件（Cookie，未登录跳转 /login；每次成功认证刷新滑动窗口） */
 export function authWebMiddleware(req: Request, res: Response, next: () => void) {
   const user = getUserFromCookie(req);
   if (!user) {
@@ -144,18 +156,22 @@ export function authWebMiddleware(req: Request, res: Response, next: () => void)
     }
     return;
   }
+  setAuthCookie(res, user);
   (req as unknown as Record<string, unknown>).user = user;
   next();
 }
 
-/** API 认证中间件（Cookie 或 Bearer，返回 JSON） */
+/** API 认证中间件（Cookie 或 Bearer，返回 JSON；Cookie 认证时刷新滑动窗口） */
 export function authApiMiddleware(req: Request, res: Response, next: () => void) {
-  let user = getUserFromCookie(req);
+  const cookieUser = getUserFromCookie(req);
+  let user = cookieUser;
   if (!user) user = getUserFromBearer(req);
   if (!user) {
     res.status(401).json({ error: '请先登录' });
     return;
   }
+  // 仅当本次通过 Cookie 认证时刷新滑动窗口；Bearer 场景无 Cookie，无法也不应刷新
+  if (cookieUser) setAuthCookie(res, user);
   (req as unknown as Record<string, unknown>).user = user;
   next();
 }
@@ -303,17 +319,8 @@ export function createAuthRouter(): Router {
       }
     }
 
-    const { secret, temporary } = getOrCreateSecret();
-    const token = signToken(user.id, user.username, user.role, user.user_version, secret, temporary);
-
-    // Set httpOnly cookie
-    const ttl = temporary ? SHORT_TTL : LONG_TTL;
-    res.cookie('auth_token', token, {
-      httpOnly: true,
-      maxAge: ttl * 1000,
-      path: '/',
-      sameSite: 'lax',
-    });
+    // Set httpOnly cookie（会话 Cookie：不设 maxAge/expires，浏览器关闭即失效）
+    const token = setAuthCookie(res, { uid: user.id, uname: user.username, role: user.role, uv: user.user_version, exp: 0, salt: '' });
 
     log.info({ user: user.username }, 'user_login');
 
