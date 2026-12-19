@@ -1524,7 +1524,14 @@ export function createAdminRouter(cfg: Config): Router {
     res.setHeader('Content-Type', 'application/gzip');
     res.setHeader('Content-Disposition', 'attachment; filename="prompts.tar.gz"');
     // 打包 → gzip → response
-    const pack = tarFs.pack(promptsDir);
+    // 包内文件名统一加 prompts/ 前缀，与上传侧的 stripTopDir 约定对齐，
+    // 否则下载的包无法原样再上传（stripTopDir 会报「顶层目录必须为 prompts/」）。
+    const pack = tarFs.pack(promptsDir, {
+      map(header) {
+        header.name = 'prompts/' + header.name;
+        return header;
+      },
+    });
     const gzip = createGzip();
     pack.pipe(gzip).pipe(res);
   });

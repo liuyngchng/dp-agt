@@ -301,7 +301,7 @@ async function loadMemories() {
         }
         tbody.innerHTML = items.map((m, idx) => `<tr>
             <td class="col-seq">${idx + 1}</td>
-            <td><span style="font-family:monospace;font-size:0.85rem;">${escHtml(m.filename)}</span></td>
+            <td>${escHtml(m.filename)}</td>
             <td class="col-date">${fmtTs(m.updated_at)}</td>
             <td>${fmtSize(m.size)}</td>
             <td class="col-action">
@@ -987,7 +987,7 @@ function showPromptPreview(file, raw, variables, readonly) {
                 'config':  { color: '#e65100', bg: '#fff3e0', icon: 'fa-gear' },
                 'env':     { color: '#00838f', bg: '#e0f7fa', icon: 'fa-terminal' }
             }[v.type] || { color: '#555', bg: '#f0f0f0', icon: 'fa-circle' };
-            return '<span title="' + escHtml(v.hint) + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:6px;font-size:0.78rem;font-family:\'SF Mono\',\'Consolas\',monospace;background:' + typeConfig.bg + ';color:' + typeConfig.color + ';cursor:default;white-space:nowrap;"><i class="fas ' + typeConfig.icon + '" style="font-size:0.7rem;"></i>' + escHtml(v.label) + '</span>';
+            return '<span title="' + escHtml(v.hint) + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:6px;font-size:0.78rem;background:' + typeConfig.bg + ';color:' + typeConfig.color + ';cursor:default;white-space:nowrap;"><i class="fas ' + typeConfig.icon + '" style="font-size:0.7rem;"></i>' + escHtml(v.label) + '</span>';
         }).join('');
     } else {
         varsList.innerHTML = '';
@@ -1229,7 +1229,7 @@ async function loadPromptHistoryContent(file) {
             const stageTag = v.stage === 'before' ? '<span style="font-size:0.72rem;background:#e8f5e9;color:#2e7d32;padding:1px 6px;border-radius:4px;">上传前</span>'
                 : v.stage === 'after' ? '<span style="font-size:0.72rem;background:#fff3e0;color:#e65100;padding:1px 6px;border-radius:4px;">上传后</span>' : '';
             return '<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #f0f0f0;">'
-                + '<span style="font-family:monospace;color:#2c3e50;">v' + v.version + '</span>'
+                + '<span style="color:#2c3e50;">v' + v.version + '</span>'
                 + '<span style="color:#888;font-size:0.82rem;">' + fmtTs(v.created_at) + '</span>'
                 + '<span style="color:#888;font-size:0.82rem;">' + src + '</span>'
                 + stageTag
@@ -2725,7 +2725,7 @@ function renderSessionsPage(list) {
         const filesBtn = `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="event.stopPropagation();openSessionFiles('${escHtml(sid)}')" title="工作目录" style="margin-right:4px;"><i class="fas fa-folder-open"></i></button>`;
         return `<tr>
             <td class="col-seq">${start + i + 1}</td>
-            <td><span style="font-family:monospace;font-size:0.82rem;">${escHtml(sid)}</span></td>
+            <td>${escHtml(sid)}</td>
             <td>${isActive ? statusDot('#2e7d32', '活跃') : statusDot('#9e9e9e', '关闭')}</td>
             <td class="col-date">${fmtTs(s.created_at)}</td>
             <td class="col-date">${fmtTs(s.updated_at)}</td>
