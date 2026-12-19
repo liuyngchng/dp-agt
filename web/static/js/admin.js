@@ -518,7 +518,7 @@ async function previewMemory(filename) {
             return;
         }
         document.getElementById('memoryModalTitle').innerHTML = '<i class="fas fa-file-alt"></i> ' + escHtml(filename);
-        bindMdMode({ contentId: 'memoryContent', renderId: 'memoryRender', btnId: 'memoryModeBtn', raw: json.data.content || '' });
+        bindMdMode({ contentId: 'memoryContent', renderId: 'memoryRender', tocId: 'memoryToc', btnId: 'memoryModeBtn', raw: json.data.content || '' });
         document.getElementById('memoryModal').classList.add('show');
     } catch (err) {
         toast('预览失败: ' + err.message, 'error');
@@ -944,7 +944,8 @@ async function refreshOpenPromptPreview(file) {
         const json = await res.json();
         if (json.code !== 0 || !json.data) return;
         // 刷新预览态内容（回滚时预览必为 render 态，历史按钮只在 render 态可见）
-        document.getElementById('promptPreviewRender').innerHTML = renderMarkdownSafe(json.data.content || '');
+        _promptMdState.raw = json.data.content || '';
+        renderPromptLayout();
         document.getElementById('promptPreviewContent').textContent = json.data.content || '';
         document.getElementById('promptPreviewEditor').value = '';
     } catch (_) { /* 刷新失败不阻塞 */ }
@@ -972,22 +973,17 @@ function showPromptPreview(file, raw, variables, readonly) {
     document.getElementById('promptPreviewTitle').innerHTML = '<i class="fas fa-file-code"></i> ' + escHtml(file);
 
     // 预览态内容（预览 HTML 与只读源码各备一份；可编辑文件切编辑态时会改用 textarea）
-    document.getElementById('promptPreviewRender').innerHTML = renderMarkdownSafe(raw || '');
+    _promptMdState.raw = raw || '';
+    _promptMdState.items = [];
+    renderPromptLayout();
     document.getElementById('promptPreviewContent').textContent = raw || '';
     document.getElementById('promptPreviewEditor').value = '';
 
     // 填充变量清单（仅填充列表，显隐交由 _applyPromptView 统一控制）
     const varsList = document.getElementById('promptPreviewVarsList');
     if (variables && variables.length > 0) {
-        varsList.innerHTML = variables.map(function (v) {
-            var typeConfig = {
-                'request': { color: '#1565c0', bg: '#e3f2fd', icon: 'fa-arrow-right-to-bracket' },
-                'section': { color: '#6a1b9a', bg: '#f3e5f5', icon: 'fa-puzzle-piece' },
-                'task':    { color: '#2e7d32', bg: '#e8f5e9', icon: 'fa-hashtag' },
-                'config':  { color: '#e65100', bg: '#fff3e0', icon: 'fa-gear' },
-                'env':     { color: '#00838f', bg: '#e0f7fa', icon: 'fa-terminal' }
-            }[v.type] || { color: '#555', bg: '#f0f0f0', icon: 'fa-circle' };
-            return '<span title="' + escHtml(v.hint) + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:6px;font-size:0.78rem;background:' + typeConfig.bg + ';color:' + typeConfig.color + ';cursor:default;white-space:nowrap;"><i class="fas ' + typeConfig.icon + '" style="font-size:0.7rem;"></i>' + escHtml(v.label) + '</span>';
+        varsList.innerHTML = variables.map(function (v, i) {
+            return '<span title="' + escHtml(v.hint) + '" style="display:inline-block;padding:2px 6px;font-size:0.78rem;color:#2c3e50;">(' + (i + 1) + ') ' + escHtml(v.label) + '</span>';
         }).join('');
     } else {
         varsList.innerHTML = '';
@@ -1008,6 +1004,21 @@ function showPromptPreview(file, raw, variables, readonly) {
 //   readonly 只读预览：仅显示渲染结果，隐藏切换/编辑入口
 let _promptEditState = { file: '', baseHash: '', original: '', viewMode: 'render', editing: false, hasVars: false, readonly: false };
 
+// ==== 提示词预览的「编号 / 目录」状态（渲染层，固定输出编号 + 目录） ====
+let _promptMdState = { raw: '', items: [] };
+
+function renderPromptLayout() {
+    const bodyEl = document.getElementById('promptPreviewRender');
+    const tocEl = document.getElementById('promptPreviewToc');
+    if (!bodyEl) return;
+    renderMarkdownLayout({
+        raw: _promptMdState.raw,
+        bodyEl: bodyEl,
+        tocEl: tocEl,
+        onReady: function (res) { _promptMdState.items = res.items; }
+    });
+}
+
 // 是否允许在线编辑该文件：仅访问路径模板，排除 claude-md.md、sections/、_ 前缀
 function isEditablePromptFile(file) {
     if (!file || !/\.md$/.test(file)) return false;
@@ -1022,6 +1033,7 @@ function isEditablePromptFile(file) {
 // 按当前状态统一控制预览弹窗各元素的显隐
 function _applyPromptView() {
     const render = document.getElementById('promptPreviewRender');
+    const layout = document.getElementById('promptPreviewMdLayout');
     const content = document.getElementById('promptPreviewContent'); // 只读源码 pre
     const editor = document.getElementById('promptPreviewEditor');   // 可编辑 textarea
     const editBar = document.getElementById('promptPreviewEditBar'); // 编辑提示栏
@@ -1035,6 +1047,7 @@ function _applyPromptView() {
     const editing = !isRender && _promptEditState.editing;
 
     render.style.display = isRender ? 'block' : 'none';
+    layout.style.display = isRender ? 'flex' : 'none';
     content.style.display = (!isRender && !editing) ? 'block' : 'none';
     editor.style.display = (!isRender && editing) ? 'block' : 'none';
     editBar.style.display = (!isRender && editing) ? 'flex' : 'none';
@@ -1048,7 +1061,7 @@ function _applyPromptView() {
     }
 
     // 编辑态下「关闭」改名为「取消」：放弃改动并回到预览态；预览态才是真正关闭弹窗
-    if (closeBtn) closeBtn.textContent = (!isRender && editing) ? '取消' : '关闭';
+    if (closeBtn) closeBtn.innerHTML = (!isRender && editing) ? '取消' : '<i class="fas fa-times"></i> 关闭';
 
     // 切换按钮：只读预览或编辑态下隐藏；仅在可编辑的「预览」态显示
     if (btn) {
@@ -1135,7 +1148,8 @@ async function savePromptEdit(force) {
         // 更新基准哈希与原始内容，回到只读预览态，并刷新文件树缓存
         _promptEditState.baseHash = (json.data && json.data.hash) || '';
         _promptEditState.original = content;
-        document.getElementById('promptPreviewRender').innerHTML = renderMarkdownSafe(content);
+        _promptMdState.raw = content;
+        renderPromptLayout();
         document.getElementById('promptPreviewContent').textContent = content;
         _promptEditState.viewMode = 'render';
         _promptEditState.editing = false;
@@ -1191,6 +1205,8 @@ function closePromptPreview() {
         _applyPromptView();
         return;
     }
+    // 提示词预览窗口是历史版本窗口的父窗口：关闭父窗口时一并关闭子窗口
+    closePromptHistory();
     document.getElementById('promptPreviewModal').classList.remove('show');
 }
 
@@ -1540,7 +1556,7 @@ bindFileLabel('memoryFileInput', 'memoryFileName');
 function escHtml(s) { if (!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
 // ==== Markdown 渲染预览 ====
-// 将 markdown 文本安全渲染为 HTML（marked 解析 + highlight.js 代码着色 + DOMPurify 消毒）。默认渲染模式，可切换源码。
+// 将 markdown 文本安全渲染为 HTML（marked 解析 + highlight.js 代码着色 + DOMPurify 消毒）。
 function renderMarkdownSafe(md) {
     if (!md) return '';
     if (window.marked && window.marked.parse) {
@@ -1565,26 +1581,208 @@ function renderMarkdownSafe(md) {
     // 未加载渲染库时降级为纯文本
     return '<pre>' + escHtml(md) + '</pre>';
 }
-// 切换「渲染 / 源码」两种预览模式的通用实现
-// opts: { contentId, renderId, btnId, raw }
+
+// ==== 标题编号 + 左侧目录导航（渲染层后处理，不改源文件） ====
+// 返回 { level, text, no, depth, id, el } 的标题清单；no 为 1. / 2.1 / 1.1.1 样式编号，单 H1 文档标题会被跳过。
+function extractMdHeadings(renderEl) {
+    if (!renderEl) return [];
+    const headings = Array.prototype.slice.call(renderEl.querySelectorAll('h1, h2, h3, h4, h5, h6'));
+    if (headings.length === 0) return [];
+    const levels = headings.map(function (h) { return parseInt(h.tagName.charAt(1), 10); });
+    const min = Math.min.apply(null, levels);
+    // 若最浅层仅出现一次、是文档第一个标题、且后面还有更深的标题，则视为「文档标题」跳过，编号从下一层开始
+    let skipDocTitle = false;
+    if (headings.length > 1 && levels[0] === min && levels.filter(function (l) { return l === min; }).length === 1) skipDocTitle = true;
+
+    const counters = [0, 0, 0, 0, 0, 0]; // 下标 = level-1
+    let base = 0; // 第一个被编号标题的层级，作为编号起点
+    const result = [];
+    headings.forEach(function (h, i) {
+        const level = levels[i];
+        const isDocTitle = skipDocTitle && level === min && i === 0;
+        let no = '';
+        let depth = 0;
+        if (!isDocTitle) {
+            if (!base) base = level;
+            counters[level - 1] += 1;
+            for (let l = level + 1; l <= 6; l++) counters[l - 1] = 0;
+            const parts = [];
+            for (let l = base; l <= level; l++) parts.push(counters[l - 1]);
+            depth = parts.length - 1;
+            // 一级编号保留尾点（1.），多级编号不带尾点（2.1、1.1.1）
+            no = parts.join('.') + (depth === 0 ? '.' : '');
+        }
+        const text = h.textContent.trim();
+        // 给每个标题分配稳定 id 供目录定位；无标题文本或 id 冲突时自动补后缀
+        let id = 'md-hn-' + i;
+        if (text) id = 'md-hn-' + text.replace(/[^一-龥A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') + '-' + i;
+        if (renderEl.querySelector('#' + CSS.escape(id))) id = 'md-hn-' + i;
+        h.id = id;
+        result.push({ level: level, text: text, no: no, depth: depth, id: id, el: h });
+    });
+    return result;
+}
+
+// 在标题前插入编号（不含文档标题）；返回 items。同一标题容器上可安全重复调用（会先清理旧编号）。
+function applyMdHeadingNumbers(renderEl, items) {
+    if (!renderEl) return;
+    // 清理上一次注入的编号，避免重复
+    Array.prototype.slice.call(renderEl.querySelectorAll('.md-heading-no')).forEach(function (n) { n.remove(); });
+    if (!items || !items.length) return;
+    items.forEach(function (it) {
+        if (!it.no) return;
+        const span = document.createElement('span');
+        span.className = 'md-heading-no';
+        span.textContent = it.no;
+        it.el.insertBefore(span, it.el.firstChild);
+    });
+}
+
+// 渲染目录导航（含滚动高亮）。items 由 extractMdHeadings 返回。
+function renderMdToc(tocEl, bodyEl, items) {
+    if (!tocEl || !bodyEl) return;
+    const listEl = document.createElement('ul');
+    listEl.className = 'md-toc-list';
+
+    // 清除上次绑定的滚动/解锁监听，避免重复累积
+    if (tocEl._mdScrollHandler) { bodyEl.removeEventListener('scroll', tocEl._mdScrollHandler); tocEl._mdScrollHandler = null; }
+    if (tocEl._mdUnlockWheel) { bodyEl.removeEventListener('wheel', tocEl._mdUnlockWheel); tocEl._mdUnlockWheel = null; }
+    if (tocEl._mdUnlockTouch) { bodyEl.removeEventListener('touchstart', tocEl._mdUnlockTouch); tocEl._mdUnlockTouch = null; }
+    tocEl._mdLock = null;
+
+    items.forEach(function (it) {
+        const li = document.createElement('li');
+        li.className = 'md-toc-item';
+        const a = document.createElement('a');
+        a.className = 'md-toc-link';
+        a.href = '#' + it.id;
+        a.title = it.text;
+        const no = document.createElement('span');
+        no.className = 'md-toc-no';
+        no.textContent = it.no;
+        const txt = document.createElement('span');
+        txt.className = 'md-toc-txt';
+        txt.textContent = it.text;
+        a.appendChild(no);
+        a.appendChild(txt);
+        // 缩进按编号层级深度计算（如 1. → 0 级缩进，2.1 → 1 级缩进）
+        const depth = (typeof it.depth === 'number') ? it.depth : 0;
+        a.style.paddingLeft = (8 + Math.max(0, depth) * 12) + 'px';
+        a.addEventListener('click', function (e) {
+            e.preventDefault();
+            // 点击即锁定高亮到该项；右侧平滑滚动过程中不再逐级覆盖选中
+            tocEl._mdLock = it.id;
+            highlightTocLink(listEl, it.id);
+            const target = bodyEl.querySelector('#' + CSS.escape(it.id));
+            if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+        li.appendChild(a);
+        listEl.appendChild(li);
+    });
+    tocEl.textContent = '';
+    const head = document.createElement('div');
+    head.className = 'md-toc-head';
+    head.innerHTML = '<i class="fas fa-list-ul"></i> 目录';
+    tocEl.appendChild(head);
+    tocEl.appendChild(listEl);
+
+    // 滚动高亮：按「正文视口顶部」定位当前章节（getBoundingClientRect），
+    // 靠后标题即使无法滚动到顶部也能被正确选中。
+    function syncActive() {
+        // 点击目录项后锁定高亮，直到用户手动滚动才恢复跟随
+        if (tocEl._mdLock) return;
+        const containerTop = bodyEl.getBoundingClientRect().top;
+        let currentId = null;
+        items.forEach(function (it) {
+            const target = bodyEl.querySelector('#' + CSS.escape(it.id));
+            if (!target) return;
+            if (target.getBoundingClientRect().top <= containerTop + 4) currentId = it.id;
+        });
+        highlightTocLink(listEl, currentId);
+    }
+    // 用户手动滚动（滚轮/触摸）即解除点击锁定，恢复「跟随滚动高亮」
+    const unlock = function () { tocEl._mdLock = null; };
+    bodyEl.addEventListener('scroll', syncActive);
+    bodyEl.addEventListener('wheel', unlock, { passive: true });
+    bodyEl.addEventListener('touchstart', unlock, { passive: true });
+    tocEl._mdScrollHandler = syncActive;
+    tocEl._mdUnlockWheel = unlock;
+    tocEl._mdUnlockTouch = unlock;
+    syncActive();
+}
+
+// 高亮目录中指定 id 对应的项；id 为 null 时不选中任何项
+function highlightTocLink(listEl, id) {
+    Array.prototype.slice.call(listEl.querySelectorAll('.md-toc-link')).forEach(function (link) {
+        const href = link.getAttribute('href');
+        link.classList.toggle('active', !!id && href === '#' + id);
+    });
+}
+
+// 完整渲染：消毒后的 markdown HTML → 提取标题 → 编号 + 目录（固定输出，无需开关）。
+// opts: { raw, bodyEl, tocEl, onReady }
+function renderMarkdownLayout(opts) {
+    const html = renderMarkdownSafe(opts.raw || '');
+    if (!opts.bodyEl) return;
+    opts.bodyEl.innerHTML = html;
+    const items = extractMdHeadings(opts.bodyEl);
+    applyMdHeadingNumbers(opts.bodyEl, items);
+
+    if (opts.tocEl) {
+        if (items.length > 0) {
+            renderMdToc(opts.tocEl, opts.bodyEl, items);
+            opts.tocEl.style.display = '';
+        } else {
+            if (opts.tocEl._mdScrollHandler) {
+                opts.bodyEl.removeEventListener('scroll', opts.tocEl._mdScrollHandler);
+                opts.tocEl._mdScrollHandler = null;
+            }
+            if (opts.tocEl._mdUnlockWheel) {
+                opts.bodyEl.removeEventListener('wheel', opts.tocEl._mdUnlockWheel);
+                opts.tocEl._mdUnlockWheel = null;
+            }
+            if (opts.tocEl._mdUnlockTouch) {
+                opts.bodyEl.removeEventListener('touchstart', opts.tocEl._mdUnlockTouch);
+                opts.tocEl._mdUnlockTouch = null;
+            }
+            opts.tocEl.textContent = '';
+            opts.tocEl.style.display = 'none';
+        }
+    }
+    if (opts.onReady) opts.onReady({ items: items, html: html });
+}
+
+// 切换「渲染 / 源码」两种预览模式的通用实现（编号/目录仅在渲染态生效）
+// opts: { contentId, renderId, tocId, btnId, raw }
 function bindMdMode(opts) {
     const contentEl = document.getElementById(opts.contentId);
     const renderEl = document.getElementById(opts.renderId);
     const btn = document.getElementById(opts.btnId);
-    const setMode = function (mode) {
+    const layoutEl = renderEl ? renderEl.parentElement : null;
+    const tocEl = opts.tocId ? document.getElementById(opts.tocId) : null;
+    const state = { renderOn: true };
+
+    function rerender() {
+        renderMarkdownLayout({ raw: opts.raw, bodyEl: renderEl, tocEl: tocEl });
+    }
+    function setMode(mode) {
         const isRender = (mode === 'render');
+        state.renderOn = isRender;
+        if (layoutEl) layoutEl.style.display = isRender ? 'flex' : 'none';
         renderEl.style.display = isRender ? 'block' : 'none';
         contentEl.style.display = isRender ? 'none' : 'block';
         btn.textContent = isRender ? '源码' : '渲染';
-    };
-    setMode('render');
-    if (renderEl) renderEl.innerHTML = renderMarkdownSafe(opts.raw);
-    if (contentEl) contentEl.textContent = opts.raw || '';
+    }
+
     btn._mdRaw = opts.raw;
     btn.onclick = function () {
-        const next = (renderEl.style.display !== 'none') ? 'source' : 'render';
+        const next = (state.renderOn) ? 'source' : 'render';
         setMode(next);
+        if (next === 'render') rerender();
     };
+    setMode('render');
+    rerender();
+    if (contentEl) contentEl.textContent = opts.raw || '';
 }
 function fmtTs(s) { if (!s) return '-'; /* 数据库 created_at / finished_at 为 ISO，格式化为秒 */ try { const d = new Date(s); if (isNaN(d.getTime())) return s; const p = (n) => String(n).padStart(2,'0'); return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); } catch { return s; } }
 /** 时间线用：保留毫秒。已格式化的时间直接返回，否则从 ISO 转换 */
@@ -1605,19 +1803,40 @@ function statusText(s) {
 document.getElementById('taskModal').addEventListener('click', function(e) { if (e.target === this) closeTaskModal(); });
 document.getElementById('streamModal').addEventListener('click', function(e) { if (e.target === this) closeStreamModal(); });
 
+// ==== 弹窗管理：唯一事实来源（含层级顺序） ====
+// 顺序从「最底层」到「最顶层」排列；ESC 只关闭当前最顶层可见的弹窗，逐层退出。
+// 父子弹窗的级联关闭已在各自的 close 函数内处理（父关子）。
+const MODAL_STACK = [
+    { id: 'cfgModal', close: closeCfgModal },
+    { id: 'memoryModal', close: closeMemoryModal },
+    { id: 'taskModal', close: closeTaskModal },
+    { id: 'streamModal', close: closeStreamModal },
+    { id: 'chatModal', close: closeChatModal },
+    { id: 'traceModal', close: closeTraceModal },
+    { id: 'auditDetailModal', close: closeAuditDetail },
+    { id: 'changePwdModal', close: closeChangePwd },
+    { id: 'sessionFilesModal', close: closeSessionFiles },
+    { id: 'sessionFilePreviewModal', close: closeSessionFilePreview },
+    { id: 'promptPreviewModal', close: closePromptPreview },
+    { id: 'promptHistoryModal', close: closePromptHistory },
+];
+
+function _modalIsShown(id) {
+    const el = document.getElementById(id);
+    return !!(el && el.classList.contains('show'));
+}
+// 关闭最顶层可见弹窗（从栈顶往下找第一个可见的）。
+function closeTopModal() {
+    for (let i = MODAL_STACK.length - 1; i >= 0; i--) {
+        const m = MODAL_STACK[i];
+        if (_modalIsShown(m.id)) { m.close(); return; }
+    }
+}
+
 // Close modal on ESC
 document.addEventListener('keydown', function(e) {
     if (e.key === 'Escape') {
-        if (document.getElementById('taskModal').classList.contains('show')) closeTaskModal();
-        if (document.getElementById('streamModal').classList.contains('show')) closeStreamModal();
-        if (document.getElementById('auditDetailModal').classList.contains('show')) closeAuditDetail();
-        if (document.getElementById('memoryModal').classList.contains('show')) closeMemoryModal();
-        if (document.getElementById('cfgModal').classList.contains('show')) closeCfgModal();
-        if (document.getElementById('promptPreviewModal').classList.contains('show')) closePromptPreview();
-        if (document.getElementById('chatModal').classList.contains('show')) closeChatModal();
-        if (document.getElementById('traceModal').classList.contains('show')) closeTraceModal();
-        if (document.getElementById('sessionFilesModal').classList.contains('show')) closeSessionFiles();
-        if (document.getElementById('sessionFilePreviewModal').classList.contains('show')) closeSessionFilePreview();
+        closeTopModal();
     }
     // 配置弹窗内按回车提交
     if (e.key === 'Enter' && document.getElementById('cfgModal').classList.contains('show')
@@ -2873,6 +3092,8 @@ function formatFileSize(bytes) {
 }
 
 function closeSessionFiles() {
+    // 工作目录窗口是文件预览窗口的父窗口：关闭父窗口时一并关闭子窗口，避免残留孤儿弹窗
+    closeSessionFilePreview();
     document.getElementById('sessionFilesModal').classList.remove('show');
     _sessionFilesSessionId = '';
 }
@@ -2883,6 +3104,7 @@ async function previewSessionFile(relPath) {
     document.getElementById('sessionFilePreviewModal').classList.add('show');
     const contentEl = document.getElementById('sessionFilePreviewContent');
     const renderEl = document.getElementById('sessionFilePreviewRender');
+    const layoutEl = document.getElementById('sessionFilePreviewMdLayout');
     const imageEl = document.getElementById('sessionFilePreviewImage');
     const loadingEl = document.getElementById('sessionFilePreviewLoading');
     const modeBtn = document.getElementById('sessionFilePreviewModeBtn');
@@ -2892,6 +3114,7 @@ async function previewSessionFile(relPath) {
     if (modalLg) modalLg.classList.remove('narrow');
     if (closeBtn) closeBtn.style.marginLeft = '';
     contentEl.style.display = 'none';
+    if (layoutEl) layoutEl.style.display = 'none';
     renderEl.style.display = 'none';
     if (imageEl) imageEl.style.display = 'none';
     if (modeBtn) modeBtn.style.display = 'none';
@@ -2916,13 +3139,13 @@ async function previewSessionFile(relPath) {
             } else {
                 // 文本类（含 .md）：渲染/源码切换沿用 bindMdMode
                 if (modeBtn) modeBtn.style.display = '';
-                bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', btnId: 'sessionFilePreviewModeBtn', raw: j.data.content || '' });
+                bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', tocId: 'sessionFilePreviewToc', btnId: 'sessionFilePreviewModeBtn', raw: j.data.content || '' });
             }
         } else {
-            bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', btnId: 'sessionFilePreviewModeBtn', raw: '无法预览: ' + (j.message || '未知错误') });
+            bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', tocId: 'sessionFilePreviewToc', btnId: 'sessionFilePreviewModeBtn', raw: '无法预览: ' + (j.message || '未知错误') });
         }
     } catch (e) {
-        bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', btnId: 'sessionFilePreviewModeBtn', raw: '预览失败: ' + e.message });
+        bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', tocId: 'sessionFilePreviewToc', btnId: 'sessionFilePreviewModeBtn', raw: '预览失败: ' + e.message });
     }
 }
 

@@ -1006,6 +1006,79 @@ th.col-seq { text-align: center; }
 .md-render a { color: #0969da; text-decoration: none; }
 .md-render a:hover { text-decoration: underline; }
 
+/* Markdown 渲染：编号 + 左侧目录导航 */
+.md-render .md-heading-no {
+    color: #0969da;
+    font-weight: 600;
+    margin-right: 0.45em;
+    -webkit-user-select: none;
+    user-select: none;
+}
+.md-body {
+    /* 正文独立滚动（目录栏在左） */
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    scroll-behavior: smooth;
+}
+.md-toc {
+    flex: 0 0 240px;
+    min-height: 0;
+    padding: 12px 10px;
+    border: 1px solid #d0d7de;
+    border-right: none;
+    border-radius: 8px 0 0 8px;
+    background: #f6f8fa;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+.md-toc:empty { display: none; }
+.md-toc-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0 4px 8px;
+    color: #57606a;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    -webkit-user-select: none;
+    user-select: none;
+}
+.md-toc-head .fas { font-size: 0.72rem; }
+.md-toc-list { list-style: none; margin: 0; padding: 0; }
+.md-toc-item { display: block; }
+.md-toc-link {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    color: #57606a;
+    font-size: 0.8rem;
+    line-height: 1.35;
+    text-decoration: none;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.md-toc-link:hover { background: #eef1f4; color: #24292f; }
+.md-toc-link.active { background: #dbe9ff; color: #0b57d0; font-weight: 600; }
+.md-toc-no {
+    flex: 0 0 auto;
+    color: #0969da;
+    font-weight: 600;
+    -webkit-user-select: none;
+    user-select: none;
+}
+.md-toc-txt {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 /* 系统变量配置：左右两栏（单条添加 / CSV 批量导入） */
 .cfg-two-col {
     display: flex;
