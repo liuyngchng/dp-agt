@@ -1068,7 +1068,9 @@ function _applyPromptView() {
         const showSwitch = !_promptEditState.readonly && isRender;
         btn.style.display = showSwitch ? 'inline-block' : 'none';
         if (showSwitch) {
-            btn.textContent = (_isAdmin && isEditablePromptFile(_promptEditState.file)) ? '编辑' : '源码';
+            btn.innerHTML = (_isAdmin && isEditablePromptFile(_promptEditState.file))
+                ? '<i class="fas fa-edit"></i> 编辑'
+                : '<i class="fas fa-code"></i> 源码';
         }
     }
 }
@@ -1177,8 +1179,8 @@ function showPromptConflict(file, serverContent, serverHash) {
         + '<pre style="margin:0;padding:12px;background:#1e1e1e;color:#f8f8f2;border-radius:8px;font-size:0.8rem;white-space:pre-wrap;word-break:break-all;max-height:240px;overflow:auto;">' + escHtml(document.getElementById('promptPreviewEditor').value) + '</pre>'
         + '</div>'
         + '<div class="modal-actions">'
-        + '<button type="button" class="cfg-btn cfg-btn-reset" onclick="this.closest(\'.modal-overlay\').remove()">取消</button>'
-        + '<button type="button" class="cfg-btn cfg-btn-save" onclick="forceOverwritePrompt(\'' + escJs(serverHash) + '\', this)">强制覆盖</button>'
+        + '<button type="button" class="cfg-btn cfg-btn-reset" onclick="this.closest(\'.modal-overlay\').remove()"><i class="fas fa-times"></i> 取消</button>'
+        + '<button type="button" class="cfg-btn cfg-btn-save" onclick="forceOverwritePrompt(\'' + escJs(serverHash) + '\', this)"><i class="fas fa-triangle-exclamation"></i> 强制覆盖</button>'
         + '</div>'
         + '</div>';
     document.body.appendChild(wrap);
@@ -1251,8 +1253,8 @@ async function loadPromptHistoryContent(file) {
                 + stageTag
                 + (v.by ? '<span style="color:#888;font-size:0.82rem;">' + escHtml(v.by) + '</span>' : '')
                 + '<span style="margin-left:auto;display:flex;gap:8px;">'
-                + '<button type="button" class="cfg-btn-sm" onclick="viewPromptVersion(' + v.id + ')">查看</button>'
-                + '<button type="button" class="cfg-btn-sm" onclick="rollbackPromptVersion(' + v.id + ')">回滚到此版本</button>'
+                + '<button type="button" class="cfg-btn-sm" onclick="viewPromptVersion(' + v.id + ')"><i class="fas fa-eye"></i> 查看</button>'
+                + '<button type="button" class="cfg-btn-sm" onclick="rollbackPromptVersion(' + v.id + ')"><i class="fas fa-undo"></i> 回滚到此版本</button>'
                 + '</span></div>';
         }).join('');
     } catch (err) {
@@ -1317,7 +1319,7 @@ async function loadPromptBatches() {
                 + '<td class="col-date">' + fmtTs(b.created_at) + '</td>'
                 + '<td>' + b.file_count + '</td>'
                 + '<td>' + escHtml(b.batch_label || '-') + '</td>'
-                + '<td class="col-action"><button type="button" class="cfg-btn-danger-sm" onclick="rollbackPromptBatch(\'' + escJs(b.batch_id) + '\')">整批回滚</button></td>'
+                + '<td class="col-action"><button type="button" class="cfg-btn-danger-sm" onclick="rollbackPromptBatch(\'' + escJs(b.batch_id) + '\')"><i class="fas fa-undo"></i> 整批回滚</button></td>'
                 + '</tr>';
         }).join('');
     } catch (err) {
@@ -1771,7 +1773,9 @@ function bindMdMode(opts) {
         if (layoutEl) layoutEl.style.display = isRender ? 'flex' : 'none';
         renderEl.style.display = isRender ? 'block' : 'none';
         contentEl.style.display = isRender ? 'none' : 'block';
-        btn.textContent = isRender ? '源码' : '渲染';
+        btn.innerHTML = isRender
+            ? '<i class="fas fa-code"></i> 源码'
+            : '<i class="fas fa-eye"></i> 渲染';
     }
 
     btn._mdRaw = opts.raw;
