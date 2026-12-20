@@ -1063,14 +1063,19 @@ function _applyPromptView() {
     // 编辑态下「关闭」改名为「取消」：放弃改动并回到预览态；预览态才是真正关闭弹窗
     if (closeBtn) closeBtn.innerHTML = (!isRender && editing) ? '取消' : '<i class="fas fa-times"></i> 关闭';
 
-    // 切换按钮：只读预览或编辑态下隐藏；仅在可编辑的「预览」态显示
+    // 切换按钮：只读预览或编辑态下隐藏；预览态与「只读源码」态均显示，保证可来回切换
     if (btn) {
-        const showSwitch = !_promptEditState.readonly && isRender;
+        const showSwitch = !_promptEditState.readonly && !editing;
         btn.style.display = showSwitch ? 'inline-block' : 'none';
         if (showSwitch) {
-            btn.innerHTML = (_isAdmin && isEditablePromptFile(_promptEditState.file))
-                ? '<i class="fas fa-edit"></i> 编辑'
-                : '<i class="fas fa-code"></i> 源码';
+            if (!isRender) {
+                // 只读源码态（claude-md.md、sections/ 等不可编辑文件）：切回渲染
+                btn.innerHTML = '<i class="fas fa-eye"></i> 渲染';
+            } else {
+                btn.innerHTML = (_isAdmin && isEditablePromptFile(_promptEditState.file))
+                    ? '<i class="fas fa-edit"></i> 编辑'
+                    : '<i class="fas fa-code"></i> 源码';
+            }
         }
     }
 }
