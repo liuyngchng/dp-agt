@@ -547,7 +547,7 @@ export function createAdminRouter(cfg: Config): Router {
   // ---- 会话工作目录文件浏览 ----
 
   /** 递归列出工作目录下的所有文件，返回扁平数组 */
-  router.get('/admin/sessions/:session_id/files', async (req: Request, res: Response) => {
+  router.get('/admin/sessions/:session_id/files', adminOnlyMiddleware, async (req: Request, res: Response) => {
     const { session_id } = req.params;
     const session = sessionsStore.get(session_id);
     if (!session) {
@@ -604,7 +604,7 @@ export function createAdminRouter(cfg: Config): Router {
   });
 
   /** 读取工作目录下的文件内容（图片以 data URL 返回，文本类文件返回 JSON 供预览） */
-  router.get('/admin/sessions/:session_id/file-content', async (req: Request, res: Response) => {
+  router.get('/admin/sessions/:session_id/file-content', adminOnlyMiddleware, async (req: Request, res: Response) => {
     const { session_id } = req.params;
     const relPath = req.query.path as string | undefined;
     if (!relPath) {
@@ -678,7 +678,7 @@ export function createAdminRouter(cfg: Config): Router {
   });
 
   /** 下载工作目录下的任意文件 */
-  router.get('/admin/sessions/:session_id/file-download', async (req: Request, res: Response) => {
+  router.get('/admin/sessions/:session_id/file-download', adminOnlyMiddleware, async (req: Request, res: Response) => {
     const { session_id } = req.params;
     const relPath = req.query.path as string | undefined;
     if (!relPath) {
@@ -1855,7 +1855,77 @@ export function createAdminRouter(cfg: Config): Router {
       res.status(404).json({ code: 1001, message: '记忆文件不存在' });
       return;
     }
-    res.json({ code: 0, data: { filename: req.params.filename, content } });
+    res.json({
+      code: 0,
+      data: {
+        filename: req.params.filename,
+        content,
+        hash: createHash('sha256').update(content, 'utf8').digest('hex'),
+      },
+    });
+  });
+
+  // 在线保存单个记忆 .md 文件（乐观锁：基于内容哈希的冲突检测，同提示词编辑）
+  router.put('/admin/memory/:filename', async (req: Request, res: Response) => {
+    const filename = req.params.filename;
+    const { content, base_hash, force } = req.body as {
+      content?: string; base_hash?: string; force?: boolean;
+    };
+    if (typeof content !== 'string') {
+      res.status(400).json({ code: 1001, message: '缺少 content' });
+      return;
+    }
+
+    const current = getMemory(cfg.sys.data_dir, filename);
+    if (current === null) {
+      res.status(404).json({ code: 1001, message: '记忆文件不存在' });
+      return;
+    }
+
+    const currentHash = createHash('sha256').update(current, 'utf8').digest('hex');
+    // 乐观锁：保存前内容已被他人/上传包改动，且未显式强制覆盖 → 409 返回服务端最新内容
+    if (!force && base_hash && base_hash !== currentHash) {
+      res.status(409).json({
+        code: 1001,
+        message: '文件已被他人修改，保存失败',
+        data: { filename, content: current, hash: currentHash },
+      });
+      return;
+    }
+
+    // 规模校验：与上传保持一致（单文件 ≤ 100KB，总量 ≤ 2MB）
+    const bytes = Buffer.byteLength(content, 'utf8');
+    if (bytes > 100 * 1024) {
+      res.status(400).json({
+        code: 1001,
+        message: `文件超过单文件上限 100KB（当前 ${(bytes / 1024).toFixed(1)}KB），请精简内容后重试`,
+      });
+      return;
+    }
+    const othersTotal = listMemories(cfg.sys.data_dir)
+      .filter((m) => m.filename !== filename)
+      .reduce((sum, m) => sum + m.size, 0);
+    if (othersTotal + bytes > 2 * 1024 * 1024) {
+      res.status(400).json({ code: 1001, message: '记忆库总量将超过上限 2MB，请精简内容' });
+      return;
+    }
+
+    const safe = saveMemory(cfg.sys.data_dir, filename, content);
+    const cu = getCurrentUser(req);
+    log.info({ by: cu?.uname, from_ip: clientIp(req), filename: safe, force: !!force }, 'memory_updated');
+
+    // 保存后自动全量推送到所有已配置的 runner（新 session 才生效；失败不阻塞保存结果）
+    try {
+      await syncMemoryToRunners(cfg.sys.data_dir, getRunnerHttpConfig());
+    } catch (err) {
+      log.warn({ by: cu?.uname, from_ip: clientIp(req), error: String(err) }, 'memory_sync_after_save_failed');
+    }
+
+    res.json({
+      code: 0,
+      message: '保存成功',
+      data: { filename: safe, hash: createHash('sha256').update(content, 'utf8').digest('hex') },
+    });
   });
 
   // 上传记忆文件（单 .md 或 .tar.gz / .tgz / .zip 包）
