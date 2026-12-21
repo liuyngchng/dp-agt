@@ -31,7 +31,7 @@ import { buildEnv, buildClaudeMd, sanitizeDirName } from '../services/sdk-runner
 import { listMemories, getMemory, saveMemory, deleteMemory, clearAllMemories, ensureMemoryDir } from '../services/memory-store.js';
 import { syncMemoryToRunners } from '../services/memory-sync.js';
 import { xmindToMarkdown } from '../services/xmind.js';
-import { previewKindForName, IMAGE_MIME, PREVIEW_MAX_BYTES } from '../services/file-preview.js';
+import { previewKindForName, IMAGE_MIME, PREVIEW_MAX_BYTES, extOf } from '../services/file-preview.js';
 import { validateExportRange, createExportJob } from '../services/task-export.js';
 import { syncInterfacesFromPrompts } from '../store.js';import type { Config } from '../config.js';
 import type { Session, TaskLog } from '../types.js';
@@ -64,6 +64,84 @@ function buildRunnerProxyTarget(addr: string, path: string): { protocol: 'http:'
 }
 
 /** 解密对外 API 认证 token（仅管理员回显用）。旧数据无密文时返回 null。 */
+
+/** 调 doc-util 将 docx/doc 文件转 PDF，返回 PDF 字节。
+ *  docUtilUrl 即 doc.doc_util_url 配置值，如 https://doc-util:20002。 */
+async function convertToPdfViaDocUtil(fileBuf: Buffer, filename: string, docUtilUrl: string): Promise<Buffer> {
+  const target = new URL('/convert/pdf', docUtilUrl.replace(/\/+$/, ''));
+  const doReq = target.protocol === 'https:' ? httpsRequest : httpRequest;
+
+  // 构造 multipart/form-data
+  const boundary = '----DocUtilBoundary' + Date.now();
+  const header = Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`
+  );
+  const footer = Buffer.from(`\r\n--${boundary}--\r\n`);
+  const body = Buffer.concat([header, fileBuf, footer]);
+
+  return new Promise<Buffer>((resolve, reject) => {
+    const req = doReq({
+      protocol: target.protocol,
+      hostname: target.hostname,
+      port: target.port || (target.protocol === 'https:' ? 443 : 80),
+      path: target.pathname + target.search,
+      method: 'POST',
+      ...(target.protocol === 'https:' ? { rejectUnauthorized: false } : {}),
+      headers: {
+        'Content-Type': 'multipart/form-data; boundary=' + boundary,
+        'Content-Length': String(body.length),
+        Accept: 'application/pdf',
+      },
+      timeout: 60000,
+    }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => {
+        const data = Buffer.concat(chunks);
+        if (res.statusCode === 200) {
+          resolve(data);
+        } else {
+          const msg = data.toString('utf8').slice(0, 200);
+          reject(new Error(`doc-util 返回 ${res.statusCode}: ${msg}`));
+        }
+      });
+    });
+    req.on('timeout', () => { req.destroy(); reject(new Error('doc-util 请求超时')); });
+    req.on('error', reject);
+    req.write(body);
+    req.end();
+  });
+}
+
+/** 从远端 runner 下载文件原始字节（不走 JSON 解析，直接 pipe） */
+function downloadFromRunner(runnerAddr: string, path: string): Promise<Buffer> {
+  const { protocol, hostname, port } = buildRunnerProxyTarget(runnerAddr, path);
+  const doReq = protocol === 'https:' ? httpsRequest : httpRequest;
+
+  return new Promise<Buffer>((resolve, reject) => {
+    const req = doReq({
+      protocol,
+      hostname,
+      port,
+      path,
+      method: 'GET',
+      headers: { Accept: 'application/octet-stream' },
+      ...(protocol === 'https:' ? { rejectUnauthorized: false } : {}),
+      timeout: 30000,
+    }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => {
+        if (res.statusCode === 200) resolve(Buffer.concat(chunks));
+        else reject(new Error(`runner 返回 ${res.statusCode}`));
+      });
+    });
+    req.on('timeout', () => { req.destroy(); reject(new Error('下载超时')); });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
 function decryptToken(): string | null {
   const raw = configStore.get('api_auth_token_enc');
   if (!raw) return null;
@@ -603,7 +681,7 @@ export function createAdminRouter(cfg: Config): Router {
     res.json({ code: 0, data: { workDir, files: entries } });
   });
 
-  /** 读取工作目录下的文件内容（图片以 data URL 返回，文本类文件返回 JSON 供预览） */
+  /** 读取工作目录下的文件内容（图片/PDF 以 data URL 返回，文本返回 JSON，docx/doc 经 doc-util 转 PDF 后返回） */
   router.get('/admin/sessions/:session_id/file-content', adminOnlyMiddleware, async (req: Request, res: Response) => {
     const { session_id } = req.params;
     const relPath = req.query.path as string | undefined;
@@ -618,6 +696,63 @@ export function createAdminRouter(cfg: Config): Router {
       return;
     }
 
+    const base = relPath.split('/').pop() || relPath;
+    const kind = previewKindForName(base);
+
+    // ── Word 文档（.docx / .doc）：无论本机还是远端，都拉回字节 → doc-util 转 PDF ──
+    if (kind === 'docx') {
+      const docUtilUrl = promptConfigStore.getPlain('doc.doc_util_url');
+      if (!docUtilUrl) {
+        res.status(400).json({ code: 1001, message: '未配置 doc.doc_util_url，无法在线预览 Word 文档' });
+        return;
+      }
+
+      let fileBuf: Buffer;
+      const runnerAddr = resolveSessionRunnerAddr(session);
+      if (runnerAddr) {
+        // 远端 runner：经 file-download 端点拉回原始字节（file-content 无法处理 docx）
+        try {
+          fileBuf = await downloadFromRunner(
+            runnerAddr,
+            `/session/${encodeURIComponent(session.session_id)}/file-download?path=${encodeURIComponent(relPath)}`,
+          );
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          res.status(502).json({ code: 1001, message: '从 runner 读取文件失败: ' + msg });
+          return;
+        }
+      } else {
+        const workDir = sessionWorkDir(cfg, session.session_id);
+        const fullPath = join(workDir, relPath);
+        if (!fullPath.startsWith(workDir + sep) && fullPath !== workDir) {
+          res.status(403).json({ code: 1001, message: '路径非法' });
+          return;
+        }
+        if (!existsSync(fullPath) || lstatSync(fullPath).isDirectory()) {
+          res.status(404).json({ code: 1001, message: '文件不存在' });
+          return;
+        }
+        const st = lstatSync(fullPath);
+        if (st.size > PREVIEW_MAX_BYTES) {
+          res.status(413).json({ code: 1001, message: '文件过大，请使用下载' });
+          return;
+        }
+        fileBuf = readFileSync(fullPath);
+      }
+
+      // 转 PDF（doc-util 走 LibreOffice headless）
+      try {
+        const pdfBuf = await convertToPdfViaDocUtil(fileBuf, base, docUtilUrl);
+        const dataUrl = `data:application/pdf;base64,${pdfBuf.toString('base64')}`;
+        res.json({ code: 0, data: { path: relPath, size: pdfBuf.length, kind: 'pdf', mime: 'application/pdf', content: dataUrl } });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        res.status(502).json({ code: 1001, message: 'Word 转 PDF 失败: ' + msg });
+      }
+      return;
+    }
+
+    // ── 其它类型（image / text / pdf）：本机直读，远端代理给 runner ──
     const runnerAddr = resolveSessionRunnerAddr(session);
     if (runnerAddr) {
       try {
@@ -651,16 +786,15 @@ export function createAdminRouter(cfg: Config): Router {
       return;
     }
 
-    const base = fullPath.split(sep).pop() || '';
-    const kind = previewKindForName(base);
     if (!kind) {
       res.status(415).json({ code: 1001, message: '该文件类型不支持预览' });
       return;
     }
 
-    if (kind === 'image') {
-      // 图片：以 base64 data URL 返回，前端用 <img> 内联展示
-      const mime = IMAGE_MIME[base.slice(base.lastIndexOf('.') + 1).toLowerCase()] || 'application/octet-stream';
+    if (kind === 'image' || kind === 'pdf') {
+      // 图片 / PDF：以 base64 data URL 返回，前端用 <img>/<iframe> 内联展示
+      const ext = extOf(base);
+      const mime = kind === 'pdf' ? 'application/pdf' : (IMAGE_MIME[ext] || 'application/octet-stream');
       const buf = readFileSync(fullPath);
       const dataUrl = `data:${mime};base64,${buf.toString('base64')}`;
       res.json({ code: 0, data: { path: relPath, size: st.size, kind, mime, content: dataUrl } });

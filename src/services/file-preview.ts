@@ -3,10 +3,10 @@
  * 控制面（admin.ts）与 runner（index.ts）共用，保证两处行为一致。
  */
 
-export type PreviewKind = 'image' | 'text' | null;
+export type PreviewKind = 'image' | 'text' | 'docx' | 'pdf' | null;
 
 /** 预览大小上限：超过则拒绝预览，提示下载。图片会转 base64（约 +33%），需留出余量。 */
-export const PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
+export const PREVIEW_MAX_BYTES = 20 * 1024 * 1024;
 
 /** 可文本预览的扩展名（无点、小写） */
 const TEXT_EXTS = new Set([
@@ -18,6 +18,12 @@ const TEXT_EXTS = new Set([
 
 /** 可图片预览的扩展名（无点、小写） */
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico']);
+
+/** 需转 PDF 后预览的 Word 文档扩展名（无点、小写） */
+const WORD_EXTS = new Set(['docx', 'doc']);
+
+/** PDF 扩展名（无点、小写） */
+const PDF_EXTS = new Set(['pdf']);
 
 /** 图片扩展名 → MIME（供 data URL 内联） */
 export const IMAGE_MIME: Record<string, string> = {
@@ -41,6 +47,8 @@ export function previewKindForName(name: string): PreviewKind {
   const ext = extOf(name);
   if (IMAGE_EXTS.has(ext)) return 'image';
   if (TEXT_EXTS.has(ext)) return 'text';
+  if (WORD_EXTS.has(ext)) return 'docx';
+  if (PDF_EXTS.has(ext)) return 'pdf';
   return null;
 }
 

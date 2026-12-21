@@ -3256,7 +3256,7 @@ function fileIconForName(name) {
     return '<i class="fas fa-file" style="color:#90a4ae;flex-shrink:0;"></i>';
 }
 
-// 与后端 file-preview.ts 保持一致的可预览扩展名（图片 + 文本）
+// 与后端 file-preview.ts 保持一致的可预览扩展名（图片 + 文本 + word 转 PDF + pdf）
 const SESSION_PREVIEW_TEXT_EXTS = new Set([
     'md','txt','json','yml','yaml','log','csv','tsv',
     'html','htm','xml','js','ts','jsx','tsx','css','scss','less',
@@ -3264,12 +3264,17 @@ const SESSION_PREVIEW_TEXT_EXTS = new Set([
     'toml','ini','env','conf','properties',
 ]);
 const SESSION_PREVIEW_IMAGE_EXTS = new Set(['png','jpg','jpeg','gif','webp','bmp','ico']);
+const SESSION_PREVIEW_WORD_EXTS = new Set(['docx','doc']);
+const SESSION_PREVIEW_PDF_EXTS = new Set(['pdf']);
 
 function isPreviewableFileName(name) {
     const idx = name.lastIndexOf('.');
     if (idx < 0 || idx === name.length - 1) return false;
     const ext = name.slice(idx + 1).toLowerCase();
-    return SESSION_PREVIEW_IMAGE_EXTS.has(ext) || SESSION_PREVIEW_TEXT_EXTS.has(ext);
+    return SESSION_PREVIEW_IMAGE_EXTS.has(ext)
+        || SESSION_PREVIEW_TEXT_EXTS.has(ext)
+        || SESSION_PREVIEW_WORD_EXTS.has(ext)
+        || SESSION_PREVIEW_PDF_EXTS.has(ext);
 }
 
 function formatFileSize(bytes) {
@@ -3293,6 +3298,7 @@ async function previewSessionFile(relPath) {
     const renderEl = document.getElementById('sessionFilePreviewRender');
     const layoutEl = document.getElementById('sessionFilePreviewMdLayout');
     const imageEl = document.getElementById('sessionFilePreviewImage');
+    const pdfEl = document.getElementById('sessionFilePreviewPdf');
     const loadingEl = document.getElementById('sessionFilePreviewLoading');
     const modeBtn = document.getElementById('sessionFilePreviewModeBtn');
     const closeBtn = document.getElementById('sessionFilePreviewCloseBtn');
@@ -3304,6 +3310,8 @@ async function previewSessionFile(relPath) {
     if (layoutEl) layoutEl.style.display = 'none';
     renderEl.style.display = 'none';
     if (imageEl) imageEl.style.display = 'none';
+    if (pdfEl) pdfEl.style.display = 'none';
+    if (pdfEl) pdfEl.src = 'about:blank';
     if (modeBtn) modeBtn.style.display = 'none';
     // 加载态：用中性文字占位，避免闪现深色源码框
     if (loadingEl) loadingEl.style.display = 'block';
@@ -3322,6 +3330,14 @@ async function previewSessionFile(relPath) {
                 if (imageEl) {
                     imageEl.innerHTML = '<img src="' + escHtml(j.data.content || '') + '" alt="' + escHtml(relPath) + '" style="max-width:100%;max-height:none;background:repeating-conic-gradient(#f0f0f0 0 25%, #fff 0 50%) 0 0/20px 20px;border-radius:6px;">';
                     imageEl.style.display = 'block';
+                }
+            } else if (kind === 'pdf') {
+                // PDF：用 iframe 内嵌浏览器 PDF 查看器
+                contentEl.style.display = 'none';
+                if (modeBtn) modeBtn.style.display = 'none';
+                if (pdfEl) {
+                    pdfEl.src = j.data.content || '';
+                    pdfEl.style.display = 'block';
                 }
             } else {
                 // 文本类（含 .md）：渲染/源码切换沿用 bindMdMode
