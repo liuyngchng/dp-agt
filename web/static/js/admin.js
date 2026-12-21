@@ -1464,6 +1464,10 @@ function renderTasksPage(list) {
         const stopBtn = canStop
             ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-danger" onclick="event.stopPropagation();stopTask('${taskId}', '${escHtml(t.status || '')}')" title="停止任务" style="margin-left:4px;"><i class="fas fa-stop"></i></button>`
             : '';
+        // 工作目录：只要有 session_id 就能看，不受会话是否关闭限制（文件保留到 retention 清理）
+        const filesBtn = hasSession
+            ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="event.stopPropagation();openSessionFiles('${escHtml(t.session_id)}')" title="工作目录" style="margin-left:4px;"><i class="fas fa-folder-open"></i></button>`
+            : '';
         const titleCell = showTitle
             ? `<td class="col-title"><span title="${escHtml(title)}" onclick="toggleRowDetail('${rid}')" style="cursor:pointer;color:#4b6cb7;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:4px;">${titleDisplay}</span></td>`
             : '';
@@ -1483,7 +1487,7 @@ function renderTasksPage(list) {
                     <span><span class="audit-info-label">Task ID:</span> ${taskId}</span>
                     <span><span class="audit-info-label">创建时间:</span> ${fmtTs(t.created_at)}</span>
                     <span><span class="audit-info-label">执行节点:</span> ${escHtml(t.runner_name || '本机')}</span>
-                    <span style="margin-left:auto;">${stopBtn}</span>
+                    <span style="margin-left:auto;">${stopBtn}${filesBtn}</span>
                 </div>
             </td>
         </tr>`;
