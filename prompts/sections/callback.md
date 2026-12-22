@@ -10,15 +10,17 @@
 将 JSON 结果写入临时文件后发送：
 
 ```bash
-# 构建回调体（替换 <你的结果JSON> 以及 task_id / linkid）
-cat > /tmp/callback_payload.json << 'PAYLOAD_EOF'
+# 注意：每个任务通过环境变量 `$DP_TASK_ID` 获取唯一任务 ID。
+# 文件名带 task_id 前缀，防止同一 session 复用工作目录时新旧 payload 互相覆盖。
+# 文件始终写入当前工作目录（每个任务隔离），严禁使用 /tmp 等全局共享路径。
+cat > "${DP_TASK_ID}_callback_payload.json" << 'PAYLOAD_EOF'
 {"code":0,"message":"success","task_id":"<任务提示词中的task_id>","linkid":"<任务提示词中的linkid>","data":<你的结果JSON>}
 PAYLOAD_EOF
 
 curl -s -k --noproxy '*' -w'\n' -X POST "${DP_CALLBACK_URL}" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer ${CALLBACK_TOKEN}" \
-  -d @/tmp/callback_payload.json
+  -d @"${DP_TASK_ID}_callback_payload.json"
 ```
 
 - 回调成功（HTTP 2xx）→ 再输出最终 JSON

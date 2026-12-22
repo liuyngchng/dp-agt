@@ -73,6 +73,19 @@ export async function runAgentCore(
   const { workDir, prompt, claudeMd, sdkOptions, env } = input;
   await mkdir(workDir, { recursive: true });
 
+  // 每个任务独立的临时目录：注入隔离的 TMPDIR/TEMP/TMP，并暴露 DP_TASK_ID。
+  // 防止 agent 使用全局 /tmp 时，多任务并发下读到或覆盖其它任务遗留的临时/解压文件。
+  // 即使 agent 用 mktemp -d，也会自动落到本任务隔离目录。
+  const taskTmpDir = join(workDir, 'tmp');
+  await mkdir(taskTmpDir, { recursive: true });
+  const isolatedEnv: Record<string, string> = {
+    ...env,
+    DP_TASK_ID: taskId,
+    TMPDIR: taskTmpDir,
+    TEMP: taskTmpDir,
+    TMP: taskTmpDir,
+  };
+
   // 验证 resume session 是否仍然存在。runner 重启后容器内会话数据丢失（runtime/ 非持久化），
   // 但控制面 sessions 表中仍有旧记录，此时应降级为新建 session。
   let effectiveResumeId: string | undefined = input.resumeSessionId;
@@ -133,7 +146,7 @@ export async function runAgentCore(
         permissionMode: 'bypassPermissions',
         tools: { type: 'preset', preset: 'claude_code' },
         model: sdkOptions.model,
-        env,
+        env: isolatedEnv,
         systemPrompt: { type: 'preset', preset: 'claude_code' },
         maxTurns: sdkOptions.max_turns,
         abortController,
