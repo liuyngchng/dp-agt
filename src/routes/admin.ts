@@ -117,15 +117,19 @@ async function convertToPdfViaDocUtil(fileBuf: Buffer, filename: string, docUtil
 function downloadFromRunner(runnerAddr: string, path: string): Promise<Buffer> {
   const { protocol, hostname, port } = buildRunnerProxyTarget(runnerAddr, path);
   const doReq = protocol === 'https:' ? httpsRequest : httpRequest;
+  const httpCfg = getRunnerHttpConfig();
 
   return new Promise<Buffer>((resolve, reject) => {
+    const headers: Record<string, string> = { Accept: 'application/octet-stream' };
+    if (httpCfg.token) headers['Authorization'] = 'Bearer ' + httpCfg.token;
+
     const req = doReq({
       protocol,
       hostname,
       port,
       path,
       method: 'GET',
-      headers: { Accept: 'application/octet-stream' },
+      headers,
       ...(protocol === 'https:' ? { rejectUnauthorized: false } : {}),
       timeout: 30000,
     }, (res) => {
