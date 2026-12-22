@@ -203,9 +203,33 @@ remove_stale_container() {
   fi
 }
 
-# 增量发布目录检查：web/ dist/ 等挂载目录在 compose 里指向宿主机 ../web ../dist，
+# 提示词目录 seed：prompts/ 挂载宿主机后，doc1/ 等在线编辑内容持久化在宿主机。
+# 首次部署（宿主机 prompts/ 缺失或为空）时，从镜像拷贝完整 prompts（含 doc1 初始模板）；
+# 之后部署不再触碰，仅由交付包覆盖 claude-md.md / sections/。
+seed_prompts() {
+  local tag="${IMAGE_TAG:-$(pkg_version)}"
+  local prompts_dir="$PROJ_ROOT/prompts"
+
+  # 已存在且非空 → 保留在线编辑内容，不做任何改动
+  if [[ -d "$prompts_dir" ]] && [[ -n "$(ls -A "$prompts_dir" 2>/dev/null)" ]]; then
+    return 0
+  fi
+
+  msg "宿主机 prompts/ 为空，从镜像 dp-agt:$tag 拷贝初始提示词（含 doc1 模板）"
+  local tmpc
+  tmpc=$(docker create "dp-agt:$tag" true 2>/dev/null) || \
+    die "无法创建临时容器从镜像 seed prompts/，请确认镜像 dp-agt:$tag 存在"
+  mkdir -p "$prompts_dir"
+  docker cp "$tmpc:/app/prompts/." "$prompts_dir" >/dev/null 2>&1 || \
+    { docker rm -f "$tmpc" >/dev/null 2>&1; die "从镜像拷贝 /app/prompts 失败"; }
+  docker rm -f "$tmpc" >/dev/null 2>&1
+  chown -R "${HOST_UID}:${HOST_GID}" "$prompts_dir" 2>/dev/null || true
+  msg "提示词目录已初始化（此后仅部署包覆盖 claude-md.md / sections，doc1 保留在线编辑内容）"
+}
+
+# 增量发布目录检查：web/ dist/ prompts/ 等挂载目录在 compose 里指向宿主机 ../web ../dist ../prompts，
 # 必须人工（或由 delivery.sh 完整包）预先放置，缺失则直接报错退出，防止用镜像内旧内容
-# 静默顶掉、导致版本错乱。control 需 web+dist，runner 仅需 dist。
+# 静默顶掉、导致版本错乱。control 需 web+dist+prompts，runner 仅需 dist。
 require_overlay_dirs() {
   local compose_file="$1"
 
@@ -219,7 +243,7 @@ require_overlay_dirs() {
   while IFS=$'\t' read -r src tgt; do
     [[ -z "$src" || -z "$tgt" ]] && continue
     case "$tgt" in
-      /app/web|/app/dist) ;;
+      /app/web|/app/dist|/app/prompts) ;;
       *) continue ;;
     esac
     [[ "$src" == "$PROJ_ROOT"/* ]] || continue
@@ -234,7 +258,7 @@ require_overlay_dirs() {
   if [[ -n "$missing" ]]; then
     die "增量发布目录缺失或为空，请先解压完整交付包或 overlay 增量包后再部署：
 $missing
-  注：data/ 等运行时目录会自动创建，但 web/ dist/ 需人工放置，故意不自动初始化以避免误用旧版本内容。"
+  注：data/ 等运行时目录会自动创建，但 web/ dist/ prompts/ 需人工放置，故意不自动初始化以避免误用旧版本内容。"
   fi
 }
 
@@ -284,6 +308,7 @@ cmd_up() {
   export RUNNER_MAX_CONCURRENT="${RUNNER_MAX_CONCURRENT:-8}"
   export RUNNER_TIMEOUT_MS="${RUNNER_TIMEOUT_MS:-600000}"
   export RUNNER_GRACE_MS="${RUNNER_GRACE_MS:-60000}"
+  export RUNNER_TASK_RETENTION_DAYS="${RUNNER_TASK_RETENTION_DAYS:-180}"
   # runner 容器名默认取部署目录名（同机多 runner 时各自独立），
   # 控制面通过 llm_net 内置 DNS 用容器名访问，如 https://dp-agt-runner1:21001
   export RUNNER_CONTAINER_NAME="${RUNNER_CONTAINER_NAME:-$COMPOSE_PROJECT_NAME}"
@@ -294,6 +319,7 @@ cmd_up() {
   msg "启动 $role (镜像 dp-agt:$IMAGE_TAG)"
   ensure_llm_net
   ensure_bind_dirs "$compose_file"
+  [ "$role" = "control" ] && seed_prompts
   require_overlay_dirs "$compose_file"
   remove_stale_container "$compose_file" "$role"
   docker_compose -f "$compose_file" up -d

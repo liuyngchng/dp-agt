@@ -9,11 +9,10 @@ import { v4 as uuid } from 'uuid';
 import { getLogger } from '../logger.js';
 import { taskLogsStore, interfacesStore, sessionsStore, sdkTracesStore, configStore } from '../store.js';
 import { renderPrompt, loadPromptFromDisk } from './prompt-engine.js';
-import { runAgent, taskWorkDir, buildClaudeMd, buildEnv } from './sdk-runner.js';
-import { killTaskProcessTree } from './process-tree.js';
+import { buildClaudeMd, buildEnv } from './sdk-runner.js';
 import { publish } from './sse-bus.js';
 import { nowReadable, nowTs } from '../time.js';
-import { selectRunner, markDispatched, markFinished, hasRemoteRunners, getRunnerHttpConfig } from './dispatcher.js';
+import { selectRunner, markDispatched, markFinished, getRunnerHttpConfig } from './dispatcher.js';
 import { streamRun, cancelRunnerTask } from './runner-client.js';
 import type { RunFrame, RunResult } from './runner-protocol.js';
 import type { Config } from '../config.js';
@@ -31,8 +30,6 @@ type WorkerItem = {
   sessionKey: string | null;
   /** 入队即创建，覆盖「排队 → 链上等待 → 处理中」整个生命周期，供取消操作使用 */
   abortController: AbortController;
-  /** 看门狗已强制终止该任务：收尾时写出一致的失败原因 */
-  watchdogKilled?: boolean;
   /** 最后收到 SDK 消息的时间戳。滑动超时与看门狗按「无活动时长」判定；0 = 尚未进入 SDK 执行阶段 */
   lastActivity: number;
   /** 任务被派发到的 runner id（远端模式；本地模式为 null） */
@@ -183,33 +180,17 @@ async function processItem(item: WorkerItem): Promise<void> {
     item.lastActivity = nowTs();
 
     // ═══════════════════════════════════════════════════════════════
-    // 选路：有远端 runner → 派发；无 → 本地执行
+    // 选路：控制面只做调度，不再本地执行 SDK。所有任务一律派发到远端 runner。
+    // 无可用 runner 时 dispatchToRunner 返回失败（上层据 errorMessage 落库 failed）。
     // ═══════════════════════════════════════════════════════════════
-    const useRemote = hasRemoteRunners();
-
     let capturedSessionId: string | undefined;
-    let result: SdkResult | null = null;
-
-    if (useRemote) {
-      result = await dispatchToRunner(
-        sessionId, sessionKey, task_id, rendered, cfg, existingSession, preferredRunnerId, item,
-        (sid) => { capturedSessionId = sid; },
-        abortController.signal,
-        () => { item.lastActivity = nowTs(); armTimeout(); },
-        () => { timeoutFired = true; },   // markTimeout: 控制面滑动超时触发
-      );
-    } else {
-      result = await runAgent(
-        sessionId, task_id, rendered, cfg, resumeSessionId,
-        (sid) => {
-          capturedSessionId = sid;
-          sessionsStore.upsert(sid, sessionKey);
-          taskLogsStore.updateResult(task_id, { session_id: sid });
-        },
-        abortController.signal,
-        () => { item.lastActivity = nowTs(); armTimeout(); },
-      );
-    }
+    const result = await dispatchToRunner(
+      sessionId, sessionKey, task_id, rendered, cfg, existingSession, preferredRunnerId, item,
+      (sid) => { capturedSessionId = sid; },
+      abortController.signal,
+      () => { item.lastActivity = nowTs(); armTimeout(); },
+      () => { timeoutFired = true; },   // markTimeout: 控制面滑动超时触发
+    );
 
     const wasAborted = abortController.signal.aborted;
 
@@ -219,7 +200,7 @@ async function processItem(item: WorkerItem): Promise<void> {
     }
 
     // 被管理员手动停止：状态应记为 cancelled
-    if (wasAborted && !timeoutFired && !item.watchdogKilled) {
+    if (wasAborted && !timeoutFired) {
       taskLogsStore.updateResult(task_id, {
         status: 'cancelled' as TaskStatus,
         session_id: result.sessionId || null,
@@ -247,9 +228,7 @@ async function processItem(item: WorkerItem): Promise<void> {
     }
 
     if (!result.success) {
-      const errMsg = item.watchdogKilled
-        ? '执行超时（连续 ' + hardTimeoutMs + 'ms 无输出），看门狗已强制终止'
-        : (result.errorMessage || 'Claude 处理失败');
+      const errMsg = result.errorMessage || 'Claude 处理失败';
       taskLogsStore.updateResult(task_id, {
         status: 'failed' as TaskStatus,
         session_id: result.sessionId || null,
@@ -275,9 +254,7 @@ async function processItem(item: WorkerItem): Promise<void> {
     const msg = err instanceof Error ? err.message : String(err);
     taskLogsStore.updateResult(task_id, {
       status: 'failed' as TaskStatus,
-      error_message: item.watchdogKilled
-        ? '执行超时，看门狗已强制终止'
-        : '任务执行异常: ' + msg,
+      error_message: '任务执行异常: ' + msg,
       finished_at: nowLocal(),
     });
     log.error({ task_id, sessionKey, path: interfacePath, error: msg }, 'task_unexpected_error');
@@ -484,65 +461,8 @@ async function pump(): Promise<void> {
 export function initTaskQueue(c: Config): void {
   cfg = c;
   recoverOrphanedTasks();
-  // 看门狗只在本地执行模式启用（远端模式下 SDK 在 runner 上跑，看门狗已搬到 runner）
-  if (!hasRemoteRunners()) {
-    startWatchdog();
-  }
+  // 控制面不再本地执行 SDK，无需本地看门狗（看门狗在 runner 侧运行，见 runner-executor.ts）。
 }
-
-// ═══════════════════════════════════════════════════════════════
-// 看门狗：连续「timeout_ms + 宽限」没有任何 SDK 消息的任务（滑动超时 abort
-// 后 SDK 仍未退出），强制杀进程树并落库 failed。只要任务还有活动，永不误杀。
-// ═══════════════════════════════════════════════════════════════
-
-const WATCHDOG_SWEEP_MS = 30_000;
-
-function startWatchdog(): void {
-  const timer = setInterval(() => {
-    try {
-      sweepStuckTasks();
-    } catch (err) {
-      log.error({ error: String(err) }, 'watchdog_sweep_error');
-    }
-  }, WATCHDOG_SWEEP_MS);
-  timer.unref(); // 不阻止进程正常退出
-}
-
-function sweepStuckTasks(): void {
-  const timeoutMs = cfg.llm.timeout_ms;
-  if (!timeoutMs || timeoutMs <= 0) return;
-  const graceMs = cfg.sys.watchdog_grace_ms;
-  const cutoff = nowTs() - timeoutMs - graceMs;
-
-  // 扫描内存中的活跃任务（单实例部署，active 表即权威状态；
-  // 重启后的遗留任务由 recoverOrphanedTasks 处理）。
-  for (const item of active.values()) {
-    if (item.watchdogKilled) continue; // 已被看门狗处理，等待收尾
-    if (item.lastActivity <= 0) continue; // 尚未进入 SDK 执行阶段（排队/链上等待）
-    if (item.lastActivity > cutoff) continue; // 近期有消息，任务健康
-
-    const task_id = item.task_id;
-    const sessionId = item.sessionId ?? '';
-    const workDir = sessionId ? taskWorkDir(cfg, sessionId) : '';
-    log.warn({ task_id, sessionId, timeoutMs, graceMs, workDir, lastActivity: item.lastActivity }, 'watchdog_task_stuck');
-
-    // 先杀进程树：SDK 流随之结束 → processItem 正常收尾 → 并发槽位释放
-    const killed = workDir ? killTaskProcessTree(workDir) : false;
-    log.warn({ task_id, sessionId, killed }, 'watchdog_killed_process_tree');
-
-    // 标记内存中的任务，processItem 收尾时写出一致的失败原因
-    item.watchdogKilled = true;
-
-    // 立即落库 failed；processItem 收尾时的再次写入为幂等覆盖
-    taskLogsStore.updateResult(task_id, {
-      status: 'failed' as TaskStatus,
-      error_message: '执行超时（连续 ' + timeoutMs + 'ms 无输出），看门狗已强制终止',
-      finished_at: nowLocal(),
-    });
-  }
-}
-
-/** 强制终止一个任务工作目录下的 SDK 子进程树（实现见 ./process-tree.ts，供控制面与 runner 共用） */
 
 /** 启动时恢复上次未完成的任务 */
 function recoverOrphanedTasks(): void {

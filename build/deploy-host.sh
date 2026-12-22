@@ -99,7 +99,7 @@ ensure_bind_dirs() {
   local role="$1"
   local dirs=("${PROJ_ROOT}/data")
   if [ "$role" = "runner" ]; then
-    dirs=("${PROJ_ROOT}/data/logs" "${PROJ_ROOT}/data/claude-config" "${PROJ_ROOT}/data/memory")
+    dirs=("${PROJ_ROOT}/data/logs" "${PROJ_ROOT}/data/claude-config" "${PROJ_ROOT}/data/memory" "${PROJ_ROOT}/data/tasks")
   fi
   local d
   for d in "${dirs[@]}"; do
@@ -122,14 +122,38 @@ remove_stale_container() {
   fi
 }
 
-# 增量发布目录检查：web/ dist/ 挂载到宿主机后必须人工（或由 delivery.sh 完整包）
+# 提示词目录 seed：prompts/ 挂载宿主机后，doc1/ 等在线编辑内容持久化在宿主机。
+# 首次部署（宿主机 prompts/ 缺失或为空）时，从镜像拷贝完整 prompts（含 doc1 初始模板）；
+# 之后部署不再触碰，仅由交付包覆盖 claude-md.md / sections/。
+seed_prompts() {
+  local tag="${IMAGE_TAG:-$(pkg_version)}"
+  local prompts_dir="$PROJ_ROOT/prompts"
+
+  # 已存在且非空 → 保留在线编辑内容，不做任何改动
+  if [[ -d "$prompts_dir" ]] && [[ -n "$(ls -A "$prompts_dir" 2>/dev/null)" ]]; then
+    return 0
+  fi
+
+  msg "宿主机 prompts/ 为空，从镜像 dp-agt:$tag 拷贝初始提示词（含 doc1 模板）"
+  local tmpc
+  tmpc=$(docker create "dp-agt:$tag" true 2>/dev/null) || \
+    die "无法创建临时容器从镜像 seed prompts/，请确认镜像 dp-agt:$tag 存在"
+  mkdir -p "$prompts_dir"
+  docker cp "$tmpc:/app/prompts/." "$prompts_dir" >/dev/null 2>&1 || \
+    { docker rm -f "$tmpc" >/dev/null 2>&1; die "从镜像拷贝 /app/prompts 失败"; }
+  docker rm -f "$tmpc" >/dev/null 2>&1
+  chown -R "${HOST_UID}:${HOST_GID}" "$prompts_dir" 2>/dev/null || true
+  msg "提示词目录已初始化（此后仅部署包覆盖 claude-md.md / sections，doc1 保留在线编辑内容）"
+}
+
+# 增量发布目录检查：web/ dist/ prompts/ 挂载到宿主机后必须人工（或由 delivery.sh 完整包）
 # 预先放置，缺失直接报错退出，防止用镜像内旧内容静默顶掉、导致版本错乱。
-# control 需 web+dist，runner 仅需 dist（runner 不服务前端页面）。
+# control 需 web+dist+prompts，runner 仅需 dist（runner 不服务前端页面）。
 require_overlay_dirs() {
   local role="$1"
   local pairs
   if [ "$role" = "control" ]; then
-    pairs=( "${PROJ_ROOT}/web" "${PROJ_ROOT}/dist" )
+    pairs=( "${PROJ_ROOT}/web" "${PROJ_ROOT}/dist" "${PROJ_ROOT}/prompts" )
   else
     pairs=( "${PROJ_ROOT}/dist" )
   fi
@@ -172,6 +196,7 @@ common_env() {
   export RUNNER_MAX_CONCURRENT="${RUNNER_MAX_CONCURRENT:-8}"
   export RUNNER_TIMEOUT_MS="${RUNNER_TIMEOUT_MS:-600000}"
   export RUNNER_GRACE_MS="${RUNNER_GRACE_MS:-60000}"
+  export RUNNER_TASK_RETENTION_DAYS="${RUNNER_TASK_RETENTION_DAYS:-180}"
 }
 
 # ── 遥测域名屏蔽（host 模式无法用 extra_hosts/--add-host，需写宿主机 /etc/hosts） ──
@@ -275,6 +300,7 @@ cmd_up() {
 
   ensure_bind_dirs "$role"
   ensure_telemetry_hosts
+  [ "$role" = "control" ] && seed_prompts
   require_overlay_dirs "$role"
   remove_stale_container "$role"
 
@@ -294,6 +320,7 @@ cmd_up() {
       -v "${PROJ_ROOT}/data:/app/data" \
       -v "${PROJ_ROOT}/web:/app/web" \
       -v "${PROJ_ROOT}/dist:/app/dist" \
+      -v "${PROJ_ROOT}/prompts:/app/prompts" \
       "dp-agt:${IMAGE_TAG}" \
       node dist/index.js
 
@@ -321,9 +348,11 @@ cmd_up() {
       -e RUNNER_MAX_CONCURRENT="${RUNNER_MAX_CONCURRENT}" \
       -e RUNNER_TIMEOUT_MS="${RUNNER_TIMEOUT_MS}" \
       -e RUNNER_GRACE_MS="${RUNNER_GRACE_MS}" \
+      -e RUNNER_TASK_RETENTION_DAYS="${RUNNER_TASK_RETENTION_DAYS}" \
       -e RUNNER_TOKEN="${RUNNER_TOKEN}" \
       -v "${PROJ_ROOT}/data/logs:/app/runtime/logs" \
       -v "${PROJ_ROOT}/data/claude-config:/app/runtime/claude-config" \
+      -v "${PROJ_ROOT}/data/tasks:/app/runtime/tasks" \
       -v "${PROJ_ROOT}/data/memory:/app/data/memory" \
       -v "${PROJ_ROOT}/dist:/app/dist" \
       "dp-agt:${IMAGE_TAG}" \

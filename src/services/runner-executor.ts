@@ -62,6 +62,13 @@ export function runnerRunningCount(): number {
   return active.size;
 }
 
+/** 返回当前正在运行任务的 session_id 集合（供 tasks 目录清理时跳过在途任务） */
+export function runnerActiveSessionIds(): Set<string> {
+  const ids = new Set<string>();
+  for (const item of active.values()) ids.add(item.sessionId);
+  return ids;
+}
+
 export function runnerCancelTask(taskId: string): boolean {
   const item = active.get(taskId);
   if (!item) return false;

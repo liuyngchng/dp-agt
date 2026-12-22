@@ -2,23 +2,17 @@
  * Claude Code Agent SDK 调用封装（控制面侧）
  *
  * 纯执行核心在 ./sdk-core.ts（runner 与控制面共用，不拖入 store/config）。
- * 本文件保留控制面专属：buildEnv / buildClaudeMd（依赖 prompt_config、memory、prompts）
- * 以及本地回退适配器 runAgent。
+ * 本文件保留控制面专属：buildEnv / buildClaudeMd（依赖 prompt_config、memory、prompts）。
  */
-import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { existsSync, readdirSync, statSync, readFileSync } from 'node:fs';
-import { getLogger } from '../logger.js';
-import { publish } from './sse-bus.js';
 import type { Config } from '../config.js';
-import type { RunSdkOptions } from '../types.js';
-import { promptConfigStore, sessionsStore } from '../store.js';
+import { promptConfigStore } from '../store.js';
 import { listMemories, getMemoryDir } from './memory-store.js';
-import { runAgentCore, sanitizeDirName, type SdkResult, type RunAgentInput, type RunAgentHooks } from './sdk-core.js';
+import { sanitizeDirName, type SdkResult } from './sdk-core.js';
 
-export { runAgentCore, sanitizeDirName, type SdkResult, type RunAgentInput, type RunAgentHooks } from './sdk-core.js';
-
-const log = getLogger();
+export { sanitizeDirName, type SdkResult } from './sdk-core.js';
 
 /** 从 prompts 目录加载模板文件，失败返回 null */
 async function loadPromptFile(relativePath: string): Promise<string | null> {
@@ -66,11 +60,6 @@ async function loadAllPromptFiles(): Promise<Map<string, string>> {
     break;
   }
   return files;
-}
-
-/** 任务工作目录：runtime/tasks/<session_id>/（以系统 session_id 命名，供看门狗定位 SDK 子进程） */
-export function taskWorkDir(cfg: Config, sessionId: string): string {
-  return join(cfg.sys.runtime_dir, 'tasks', sanitizeDirName(sessionId));
 }
 
 /** prompt_config key → DP_ 前缀环境变量名：点→下划线，全大写 */
@@ -202,65 +191,4 @@ export async function buildClaudeMd(dataDir?: string): Promise<string> {
   }
 
   return template;
-}
-
-/**
- * 控制面本地回退路径：从 cfg / SQLite / prompts 解析出 RunAgentInput 后调用 runAgentCore，
- * 并把消息转发到 sse-bus。横向扩展模式下（runner.addresses 非空）不经过此函数。
- */
-export async function runAgent(
-  sessionId: string,
-  taskId: string,
-  renderedPrompt: string,
-  cfg: Config,
-  resumeSessionId?: string,
-  onSessionId?: (sessionId: string) => void,
-  abortSignal?: AbortSignal,
-  onActivity?: () => void,
-): Promise<SdkResult> {
-  const workDir = taskWorkDir(cfg, sessionId);
-  const sdkOptions: RunSdkOptions = {
-    model: cfg.llm.model,
-    max_turns: cfg.llm.max_turns,
-    effort_level: cfg.llm.effort_level,
-    disable_nonessential_traffic: cfg.llm.disable_nonessential_traffic,
-    attribution_header: cfg.llm.attribution_header,
-    auto_mode_server: cfg.llm.auto_mode_server,
-  };
-
-  let capturedSessionId: string | undefined;
-  const result = await runAgentCore(
-    taskId,
-    {
-      workDir,
-      prompt: renderedPrompt,
-      claudeMd: await buildClaudeMd(cfg.sys.data_dir),
-      resumeSessionId,
-      newSessionId: sessionId,
-      sdkOptions,
-      env: buildEnv(cfg) as Record<string, string>,
-    },
-    abortSignal,
-    {
-      onSessionId: (sid) => {
-        capturedSessionId = sid;
-        onSessionId?.(sid);
-      },
-      onMessage: (message) => {
-        if (capturedSessionId) {
-          publish(capturedSessionId, message);
-        }
-      },
-      onActivity,
-      onResumeGone: (oldSessionId) => {
-        sessionsStore.close(oldSessionId);
-      },
-    },
-  );
-
-  if (capturedSessionId) {
-    publish(capturedSessionId, { type: 'end' });
-  }
-
-  return result;
 }

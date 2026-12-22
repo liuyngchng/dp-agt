@@ -14,7 +14,7 @@ import type { RunSdkOptions, RunRequest } from '../types.js';
 import { interfacesStore, taskLogsStore, configStore, usersStore, sessionsStore, hashPasswordSync, promptConfigStore, getDb, sdkTracesStore, exportJobsStore, promptVersionStore } from '../store.js';
 import { subscribe, unsubscribe, sendSSE } from '../services/sse-bus.js';
 import { cancelTask, cancelBySessionKeyInQueue, getRunningCount, getPendingCount } from '../services/task-queue.js';
-import { getRunnerByName, getRunnerById, getRunnerHttpConfig, getRunnersOverview, markDispatched, markFinished } from '../services/dispatcher.js';
+import { getRunnerByName, getRunnerById, getRunnerHttpConfig, getRunnersOverview, markDispatched, markFinished, selectRunner } from '../services/dispatcher.js';
 import { proxyGet, proxyDelete, streamRun } from '../services/runner-client.js';
 import { getLogger } from '../logger.js';
 import { nowReadable, fmtLocalTs } from '../time.js';
@@ -883,7 +883,7 @@ export function createAdminRouter(cfg: Config): Router {
     readStream.pipe(res);
   });
 
-  // ---- 新建聊天：不绑定公文，发送首条消息并流式返回，session 由 SDK 真实创建 ----
+  // ---- 新建聊天：不绑定公文，发送首条消息并流式返回，session 由 runner 上的 SDK 真实创建 ----
   router.post('/admin/chat/new', async (req: Request, res: Response) => {
     const { message } = req.body as { message?: string };
     if (!message || !message.trim()) {
@@ -892,18 +892,15 @@ export function createAdminRouter(cfg: Config): Router {
     }
     const cu = getCurrentUser(req);
     const fromIp = clientIp(req);
-    // 聊天会话不复用业务上下文，预生成独立 session_id，同时作为工作目录名与 pinned session id。
-    const sessionId = uuidv4();
-    const workDir = sessionWorkDir(cfg, sessionId);
-    try {
-      mkdirSync(workDir, { recursive: true });
-      writeFileSync(join(workDir, 'CLAUDE.md'), await buildClaudeMd(cfg.sys.data_dir), 'utf8');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      log.error({ by: cu?.uname, from_ip: fromIp, sessionId, workDir, error: msg }, 'chat_new_workdir_failed');
-      res.status(500).json({ code: 1001, message: '创建聊天工作目录失败: ' + msg });
+
+    // 控制面不再本地执行 SDK，聊天也走远端 runner：选一台负载最低的在线 runner。
+    const runner = selectRunner(undefined);
+    if (!runner) {
+      res.status(503).json({ code: 1001, message: '无可用的远端 runner（所有 runner 已下线或容量已满）' });
       return;
     }
+    const runnerId = runner.id;
+    const sessionId = uuidv4(); // 作为 workdir 名 + pinned session id，runner 侧据此新建会话
 
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -912,37 +909,63 @@ export function createAdminRouter(cfg: Config): Router {
       'X-Accel-Buffering': 'no',
     });
 
-    let capturedSessionId = '';
-    try {
-      const q = query({
-        prompt: message,
-        options: {
-          cwd: workDir,
-          permissionMode: 'bypassPermissions',
-          tools: { type: 'preset', preset: 'claude_code' },
-          model: cfg.llm.model,
-          env: buildEnv(cfg),
-          systemPrompt: { type: 'preset', preset: 'claude_code' },
-          sessionId,
-        },
-      });
+    const sdkOptions: RunSdkOptions = {
+      model: cfg.llm.model,
+      max_turns: cfg.llm.max_turns,
+      effort_level: cfg.llm.effort_level,
+      disable_nonessential_traffic: cfg.llm.disable_nonessential_traffic,
+      attribution_header: cfg.llm.attribution_header,
+      auto_mode_server: cfg.llm.auto_mode_server,
+    };
+    const runReq: RunRequest = {
+      task_id: 'chat-' + uuidv4(),
+      session_id: sessionId,
+      mode: 'chat',
+      prompt: message,
+      claude_md: await buildClaudeMd(cfg.sys.data_dir), // 新建会话：下发 CLAUDE.md
+      resume_session_id: null,
+      sdk_options: sdkOptions,
+      env: buildEnv(cfg, true) as Record<string, string>,
+    };
 
-      for await (const m of q) {
-        const sid = (m as Record<string, unknown>).session_id;
-        if (!capturedSessionId && typeof sid === 'string' && sid) {
-          capturedSessionId = sid;
-          sessionsStore.upsert(sid, null);
-          log.info({ by: cu?.uname, from_ip: fromIp, sessionId: sid, workDir }, 'chat_new_session_created');
-        }
-        sendSSE(res, m);
+    const httpCfg = getRunnerHttpConfig();
+    markDispatched(runnerId);
+    let finished = false;
+    let capturedSessionId = '';
+    const finish = (err?: Error) => {
+      if (finished) return;
+      finished = true;
+      markFinished(runnerId);
+      if (err) sendSSE(res, { type: 'error', message: err.message });
+      else sendSSE(res, { type: 'end', session_id: capturedSessionId });
+      res.end();
+    };
+
+    log.info({ by: cu?.uname, from_ip: fromIp, sessionId, runnerId, runnerAddr: runner.addr }, 'chat_new_dispatch_runner');
+
+    streamRun(runner.addr, runReq, httpCfg, (frame) => {
+      switch (frame.type) {
+        case 'session':
+          capturedSessionId = frame.session_id;
+          sessionsStore.upsert(frame.session_id, null, runnerId);
+          log.info({ by: cu?.uname, from_ip: fromIp, sessionId: capturedSessionId }, 'chat_new_session_created');
+          break;
+        case 'resume_gone':
+          sessionsStore.close(frame.session_id);
+          break;
+        case 'msg':
+          sendSSE(res, frame.message);
+          break;
+        case 'result':
+          if (finished) break;
+          finished = true;
+          markFinished(runnerId);
+          if (frame.result.sessionId) capturedSessionId = frame.result.sessionId;
+          sendSSE(res, { type: 'end', session_id: capturedSessionId });
+          res.end();
+          break;
       }
-      sendSSE(res, { type: 'end', session_id: capturedSessionId });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      log.error({ by: cu?.uname, from_ip: fromIp, sessionId, workDir, error: msg }, 'chat_new_error');
-      sendSSE(res, { type: 'error', message: msg });
-    }
-    res.end();
+    }, finish);
   });
 
   // ---- 会话续聊（debug 用）：复用原 session 上下文发送消息 ----
@@ -1031,32 +1054,10 @@ export function createAdminRouter(cfg: Config): Router {
       return;
     }
 
-    // 本机 session：控制面本地直接续跑
-    const workDir = sessionWorkDir(cfg, session_id);
-    log.info({ by: cu?.uname, from_ip: fromIp, session_id, workDir, dirExists: existsSync(workDir) }, 'session_chat_start');
-
-    try {
-      const q = query({
-        prompt: message,
-        options: {
-          cwd: workDir,
-          permissionMode: 'bypassPermissions',
-          tools: { type: 'preset', preset: 'claude_code' },
-          model: cfg.llm.model,
-          env: buildEnv(cfg),
-          systemPrompt: { type: 'preset', preset: 'claude_code' },
-          resume: session_id,
-        },
-      });
-
-      for await (const m of q) {
-        sendSSE(res, m);
-      }
-      sendSSE(res, { type: 'end' });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      sendSSE(res, { type: 'error', message: msg });
-    }
+    // 控制面不再本地执行 SDK。session 无 runner 归属（runner_id 为空或该 runner 已下线），
+    // 说明其 transcript/workdir 不在任何在线 runner 上，无法 resume，直接报错。
+    log.warn({ by: cu?.uname, from_ip: fromIp, session_id, runnerId: session.runner_id }, 'session_chat_no_runner');
+    sendSSE(res, { type: 'error', message: '该会话不归属任何在线 runner，无法续聊（请新建聊天）' });
     res.end();
   });
 

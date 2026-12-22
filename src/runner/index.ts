@@ -19,7 +19,7 @@ import type { Request, Response } from 'express';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { getLogger } from '../logger.js';
 import { initLogger } from '../logger.js';
-import { runnerExecute, runnerCancelTask, runnerRunningCount, runnerCancelBySessionId } from '../services/runner-executor.js';
+import { runnerExecute, runnerCancelTask, runnerRunningCount, runnerCancelBySessionId, runnerActiveSessionIds } from '../services/runner-executor.js';
 import { mkdir } from 'node:fs/promises';
 import { existsSync as exists, readdirSync, statSync, lstatSync, createReadStream, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
@@ -43,6 +43,11 @@ const GRACE_MS = parseInt(process.env.RUNNER_GRACE_MS || '60000', 10);
 const RUNNER_TOKEN = process.env.RUNNER_TOKEN || '';
 const DEBUG = process.env.DEBUG === '1' || process.env.DEBUG === 'true';
 const USE_HTTPS = process.env.RUNNER_USE_HTTPS !== '0';
+
+// 任务工作目录保留天数：超过后清理（runner 自治，不依赖控制面 DB 状态）。
+// 默认 180 天，与控制面 retention_days 对齐；设 0 或负数表示不清理（保留旧行为）。
+const TASK_RETENTION_DAYS = parseInt(process.env.RUNNER_TASK_RETENTION_DAYS || '180', 10);
+const TASK_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000; // 每日清理一次
 
 const startedAt = Date.now();
 
@@ -332,6 +337,62 @@ app.delete('/session/:session_id', (req: Request, res: Response) => {
   log.info({ sessionId, abortedTasks: aborted }, 'runner_session_deleted');
   res.json({ code: 0, message: '已删除', aborted });
 });
+
+// ── 任务工作目录定期清理（防止 data/tasks/ 持久化后无限膨胀） ──
+function cleanupExpiredTaskDirs(): void {
+  if (TASK_RETENTION_DAYS <= 0) return;
+  const tasksDir = join(RUNTIME_DIR, 'tasks');
+  if (!exists(tasksDir)) return;
+
+  const now = Date.now();
+  const cutoffMs = now - TASK_RETENTION_DAYS * 24 * 3600 * 1000;
+
+  // 跳过正在运行的任务
+  const activeSids = runnerActiveSessionIds();
+
+  let entryNames: string[];
+  try { entryNames = readdirSync(tasksDir); } catch { return; }
+
+  let cleaned = 0;
+  for (const name of entryNames) {
+    if (activeSids.has(name)) continue;
+    const full = join(tasksDir, name);
+    let st;
+    try { st = lstatSync(full); } catch { continue; }
+    if (!st.isDirectory()) continue;
+
+    // 用目录树内「文件最大 mtime」而非目录 mtime：agent 覆盖写同名文件时
+    // 目录 mtime 通常不更新（只改 inode 内容不改目录项），会导致误判提前清理。
+    let maxMtimeMs = 0;
+    try {
+      const walk = (dir: string) => {
+        let entries: string[];
+        try { entries = readdirSync(dir); } catch { return; }
+        for (const e of entries) {
+          const fp = join(dir, e);
+          let sd;
+          try { sd = lstatSync(fp); } catch { continue; }
+          if (sd.isDirectory()) { walk(fp); }
+          else { maxMtimeMs = Math.max(maxMtimeMs, sd.mtimeMs); }
+        }
+      };
+      walk(full);
+    } catch { /* 权限等原因无法遍历，跳过 */ }
+    if (maxMtimeMs === 0) maxMtimeMs = st.mtimeMs; // 空目录回退到目录 mtime
+
+    if (maxMtimeMs < cutoffMs) {
+      try { rmSync(full, { recursive: true, force: true }); cleaned++; }
+      catch { /* 权限/占用无法删，下次再试 */ }
+    }
+  }
+  if (cleaned > 0) {
+    log.info({ cleaned, retentionDays: TASK_RETENTION_DAYS }, 'runner_tasks_cleanup_done');
+  }
+}
+
+// 启动时立即清理一次，之后每日清理一次
+setTimeout(cleanupExpiredTaskDirs, 30 * 1000);
+setInterval(cleanupExpiredTaskDirs, TASK_CLEANUP_INTERVAL_MS).unref();
 
 // 启动
 function startServer() {

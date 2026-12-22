@@ -92,11 +92,6 @@ export function runnerCount(): number {
   return runnersStore.list().length;
 }
 
-/** 是否有可用的远端 runner（无则回退本进程执行） */
-export function hasRemoteRunners(): boolean {
-  return runnersStore.listUp().length > 0;
-}
-
 /** 内存占用计数 */
 function assignedCount(runnerId: string): number {
   return assigned.get(runnerId) ?? 0;

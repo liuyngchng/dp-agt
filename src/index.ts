@@ -9,7 +9,9 @@ import { initLogger, getLogger, compressLogs } from './logger.js';
 import { initStore, taskLogsStore, configStore, sessionsStore, sdkTracesStore, syncInterfacesFromPrompts, exportJobsStore } from './store.js';
 import { nowReadable } from './time.js';
 import { initTaskQueue } from './services/task-queue.js';
-import { initDispatcher, runnerCount } from './services/dispatcher.js';
+import { initDispatcher, runnerCount, getRunnerById, getRunnerHttpConfig } from './services/dispatcher.js';
+import { proxyDelete } from './services/runner-client.js';
+import { sanitizeDirName } from './services/sdk-core.js';
 import { createProcessRouter } from './routes/process.js';
 import { createHealthRouter } from './routes/health.js';
 import { createTasksRouter } from './routes/tasks.js';
@@ -18,6 +20,15 @@ import { createAuthRouter, authWebMiddleware, apiTokenMiddleware } from './route
 import { rescanPromptsDir } from './services/prompt-engine.js';
 
 const log = getLogger();
+
+// 解析 session 归属：返回 'local'（本机）、runner addr（远端在线）、或 null（远端但 runner 已 down）。
+// null 表示「远端 workdir 暂时删不到」，应保留 DB 记录等下次重试，避免永久泄漏。
+function resolveSessionCleanupTarget(session: { runner_id: string | null }): string | null {
+  if (!session.runner_id) return 'local';
+  const runner = getRunnerById(session.runner_id);
+  if (!runner || runner.status !== 'up') return null;
+  return runner.addr;
+}
 
 // ═══════════════════════════════════════════════════════════
 // 全局兜底——单个请求失败，不应导致进程崩溃
@@ -218,33 +229,48 @@ async function cleanupExpiredTasks() {
       }
     }
 
-    // 清理过期 session（超过 retentionDays 未见新提交）
-    const expiredSessions = sessionsStore.deleteExpired(retentionDays);
+    // 清理过期 session（超过 retentionDays 未见新提交）。
+    // 顺序：先尽力删文件目录，再删 DB 记录。
+    // 文件目录删除失败不影响 DB 清理：rmSync(force) 对「已不存在的目录」本就不报错，
+    // 且 runner 侧还有按 mtime 的自治清理兜底；DB 记录若不删，sessions 表会无限膨胀。
+    const expiredSessions = sessionsStore.findExpired(retentionDays);
     if (expiredSessions.length > 0) {
       log.info({ expiredCount: expiredSessions.length, retentionDays }, 'session_cleanup_start');
       const { deleteSession } = await import('@anthropic-ai/claude-agent-sdk');
-      for (const s of expiredSessions) {
-        try {
-          await deleteSession(s.session_id);
-        } catch (err) {
-          log.warn({ sessionId: s.session_id, error: String(err) }, 'session_delete_sdk_error');
-        }
-      }
-    }
 
-    // 清理过期 session 对应的磁盘工作目录
-    const tasksDir = join(cfg.sys.runtime_dir, 'tasks');
-    if (existsSync(tasksDir)) {
-      const { getDb } = await import('./store.js');
-      const activeSessions = getDb().prepare('SELECT session_id FROM sessions').all() as Array<{ session_id: string }>;
-      const activeSet = new Set(activeSessions.map(r => r.session_id.replace(/[/\\:*?"<>|]/g, '_')));
-      for (const dir of readdirSync(tasksDir)) {
-        if (!activeSet.has(dir)) {
-          rmSync(join(tasksDir, dir), { recursive: true, force: true });
+      for (const s of expiredSessions) {
+        const cleanupTarget = resolveSessionCleanupTarget(s);
+
+        if (cleanupTarget === 'local') {
+          // 本机：删 SDK 会话数据 + workdir（失败仅告警，不阻塞 DB 清理）
+          try {
+            await deleteSession(s.session_id);
+          } catch (err) {
+            log.warn({ sessionId: s.session_id, error: String(err) }, 'session_delete_sdk_error');
+          }
+          const workDir = join(cfg.sys.runtime_dir, 'tasks', sanitizeDirName(s.session_id));
+          if (existsSync(workDir)) {
+            try { rmSync(workDir, { recursive: true, force: true }); }
+            catch (err) { log.warn({ sessionId: s.session_id, error: String(err) }, 'session_cleanup_workdir_delete_error'); }
+          }
+        } else if (cleanupTarget !== null) {
+          // 远端 runner 在线：委托其删 workdir（失败仅告警，不阻塞 DB 清理）
+          try {
+            const httpCfg = getRunnerHttpConfig();
+            await proxyDelete(cleanupTarget, `/session/${encodeURIComponent(s.session_id)}`, httpCfg);
+          } catch (err) {
+            log.warn({ sessionId: s.session_id, runnerAddr: cleanupTarget, error: String(err) }, 'session_cleanup_proxy_delete_error');
+          }
         }
+        // cleanupTarget === null（远端 runner 已 down）：跳过 workdir 删除，
+        // 交由 runner 侧自治清理兜底；DB 记录照常删除。
       }
+
+      // 文件目录清理（尽力）完成后，删除全部过期 session 的 DB 记录
+      const deletedRows = sessionsStore.deleteByIds(expiredSessions.map(s => s.session_id));
+      log.info({ expiredCount: expiredSessions.length, deletedRows, retentionDays }, 'session_cleanup_done');
     }
-    log.info({ retentionDays, deletedRows: deleted, orphanTraces, expiredSessions: expiredSessions.length, deletedExportJobs }, 'cleanup_done');
+    log.info({ retentionDays, deletedTaskLogRows: deleted, orphanTraces, deletedExportJobs }, 'cleanup_done');
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     log.error({ error: msg }, 'cleanup_error');

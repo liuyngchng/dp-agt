@@ -90,6 +90,8 @@ build_deploy_config_pkg() {
   find "$TAR_OUT_DIR" -maxdepth 1 -type f -name "${IMAGE_NAME}-deploy-config.*.tar.gz" -delete -print || true
 
   echo "[build-pkg] tar -czf -> ${BUILD_DEPLOY_FILE}"
+  # prompts 只打包 claude-md.md 与 sections/：这两者是系统级提示词，随部署更新；
+  # doc1/ 等业务任务模板由服务器在线编辑维护，不随部署包覆盖（持久化在宿主机 prompts/）。
   tar -czf "$BUILD_DEPLOY_FILE" \
     -C "$PROJECT_ROOT" \
     build/deploy.sh \
@@ -99,6 +101,8 @@ build_deploy_config_pkg() {
     build/DEPLOY.md \
     data/cfg.yml.template \
     package.json \
+    prompts/claude-md.md \
+    prompts/sections \
     web \
     dist
   ls -lh "$BUILD_DEPLOY_FILE"

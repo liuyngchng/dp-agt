@@ -60,6 +60,7 @@ services:
       RUNNER_MAX_CONCURRENT: ${RUNNER_MAX_CONCURRENT:-8}
       RUNNER_TIMEOUT_MS: ${RUNNER_TIMEOUT_MS:-600000}
       RUNNER_GRACE_MS: ${RUNNER_GRACE_MS:-60000}
+      RUNNER_TASK_RETENTION_DAYS: ${RUNNER_TASK_RETENTION_DAYS:-180}
       RUNNER_TOKEN: ${RUNNER_TOKEN:?RUNNER_TOKEN 必须设置，请先 export RUNNER_TOKEN=xxx}
     volumes:
       # 持久化日志与会话历史；任务 workdir 仍留在容器临时层，保持「重启即丢」。
@@ -67,6 +68,11 @@ services:
       # 仍能 resume 同一 linkid 的会话，否则重启必触发 resume-gone 降级为新建。
       - ../data/logs:/app/runtime/logs
       - ../data/claude-config:/app/runtime/claude-config
+      # 任务工作目录（下载的文档 / xxx_main_body.md 等）持久化到宿主机，
+      # 使 runner 重建后「工作目录浏览器」仍能查看历史任务文件。
+      # 注意：此目录没有自动清理，需配合控制面 retention 清理（见 index.ts cleanupExpiredTasks）
+      # 或定期手动清理，避免多任务持续运行导致磁盘膨胀。
+      - ../data/tasks:/app/runtime/tasks
       # 记忆库：控制面经 /sync-memory 推送到 runner 本地 /app/data/memory/，
       # 供 Agent 按 CLAUDE.md 索引 Read（挂载保证 runner 重建后不丢，无需重新同步）。
       - ../data/memory:/app/data/memory

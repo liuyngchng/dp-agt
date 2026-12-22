@@ -831,6 +831,20 @@ export const sessionsStore = {
   remove(sessionId: string): boolean {
     return db.prepare('DELETE FROM sessions WHERE session_id = ?').run(sessionId).changes > 0;
   },
+  /** 查出过期（超过 retentionDays 未更新）的 session 列表，不删除。 */
+  findExpired(retentionDays: number): Session[] {
+    const cutoffMs = nowTs() - retentionDays * 24 * 3600 * 1000;
+    return db.prepare(
+      'SELECT * FROM sessions WHERE updated_ts < ?'
+    ).all(cutoffMs) as Session[];
+  },
+  /** 按 session_id 列表删除记录（须先清理 workdir，再调用本函数删 DB）。 */
+  deleteByIds(sessionIds: string[]): number {
+    if (sessionIds.length === 0) return 0;
+    const placeholders = sessionIds.map(() => '?').join(',');
+    const info = db.prepare(`DELETE FROM sessions WHERE session_id IN (${placeholders})`).run(...sessionIds);
+    return info.changes;
+  },
   deleteExpired(retentionDays: number): Session[] {
     const cutoffMs = nowTs() - retentionDays * 24 * 3600 * 1000;
     const expired = db.prepare(
