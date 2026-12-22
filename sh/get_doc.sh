@@ -51,8 +51,12 @@ if [[ -z "${FILE_ID}" ]]; then
 fi
 
 # (3) POST 获取下载 URL
-if ! command -v python >/dev/null 2>&1; then
-  echo "[ERROR] 需要 python 用于解析响应 JSON。"
+if command -v python3 >/dev/null 2>&1; then
+  PYTHON="python3"
+elif command -v python >/dev/null 2>&1; then
+  PYTHON="python"
+else
+  echo "[ERROR] 需要 python3 或 python 用于解析响应 JSON。"
   exit 1
 fi
 
@@ -71,7 +75,7 @@ echo "[POST response]"
 echo "${RESP}"
 
 # (4) 解析 data（下载 URL）和文件名
-OUT="$(printf '%s' "${RESP}" | python -c '
+OUT="$(printf '%s' "${RESP}" | "${PYTHON}" -c '
 import sys, json, re, urllib.parse
 d = json.load(sys.stdin)
 url = d.get("data") or ""
