@@ -1969,7 +1969,8 @@ function bindMdMode(opts) {
     };
     setMode('render');
     rerender();
-    if (contentEl) contentEl.textContent = opts.raw || '';
+    // sourceRaw 用于「渲染态与源码态展示不同内容」的场景（如 JSON 预览：渲染态为代码块，源码态为纯 pretty 文本）
+    if (contentEl) contentEl.textContent = (opts.sourceRaw !== undefined ? opts.sourceRaw : opts.raw) || '';
 }
 function fmtTs(s) { if (!s) return '-'; /* 数据库 created_at / finished_at 为 ISO，格式化为秒 */ try { const d = new Date(s); if (isNaN(d.getTime())) return s; const p = (n) => String(n).padStart(2,'0'); return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); } catch { return s; } }
 /** 时间线用：保留毫秒。已格式化的时间直接返回，否则从 ISO 转换 */
@@ -3342,7 +3343,16 @@ async function previewSessionFile(relPath) {
             } else {
                 // 文本类（含 .md）：渲染/源码切换沿用 bindMdMode
                 if (modeBtn) modeBtn.style.display = '';
-                bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', tocId: 'sessionFilePreviewToc', btnId: 'sessionFilePreviewModeBtn', raw: j.data.content || '' });
+                const raw = j.data.content || '';
+                const relLower = String(relPath || '').toLowerCase();
+                // .json 文件：先 pretty 化再展示。渲染态包成 ```json 代码块（保留换行 + 语法高亮），源码态显示纯 pretty 文本。
+                if (relLower.endsWith('.json')) {
+                    let pretty = raw;
+                    try { pretty = JSON.stringify(JSON.parse(raw), null, 2); } catch (e) { /* 非法 JSON 原样展示 */ }
+                    bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', tocId: 'sessionFilePreviewToc', btnId: 'sessionFilePreviewModeBtn', raw: '```json\n' + pretty + '\n```', sourceRaw: pretty });
+                } else {
+                    bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', tocId: 'sessionFilePreviewToc', btnId: 'sessionFilePreviewModeBtn', raw: raw });
+                }
             }
         } else {
             bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', tocId: 'sessionFilePreviewToc', btnId: 'sessionFilePreviewModeBtn', raw: '无法预览: ' + (j.message || '未知错误') });
