@@ -1629,8 +1629,14 @@ export function createAdminRouter(cfg: Config): Router {
     }
 
     try {
+      // /app/prompts 是 bind mount 挂载点，不能对目录本身 rmSync（rmdir 会 EBUSY 且内容已删）。
+      // 只能逐个删除目录内条目后保留目录本身，与 runner 清空 memory 目录的做法一致。
       if (existsSync(promptsDir)) {
-        rmSync(promptsDir, { recursive: true, force: true });
+        let entries: string[] = [];
+        try { entries = readdirSync(promptsDir); } catch { /* 目录尚不存在 */ }
+        for (const e of entries) {
+          try { rmSync(join(promptsDir, e), { recursive: true, force: true }); } catch { /* 删除失败不阻塞 */ }
+        }
       }
       mkdirSync(promptsDir, { recursive: true });
       for (const [name, content] of Object.entries(files)) {
@@ -1959,7 +1965,7 @@ export function createAdminRouter(cfg: Config): Router {
       for (const f of afterFiles) {
         if (!beforeByFile.has(f)) {
           const dest = join(promptsDir, f);
-          try { rmSync(dest, { force: true }); } catch { /* */ }
+          try { rmSync(dest, { force: true }); changedFiles.push(f); } catch { /* 删除失败不影响回滚 */ }
         }
       }
     } catch (err) {
