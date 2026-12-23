@@ -172,7 +172,11 @@ export function streamRun(
   req.write(payload);
   req.end();
 
-  return { abort: () => req.destroy() };
+  // destroy 必须携带 error：req.destroy() 不带参数时，socket 关闭会在 IncomingMessage
+  // 上抛一个裸的 Error('aborted')（见 node:_http_client 的 socketCloseListener），
+  // 该错误不走 req/res 的 error 监听器，会冒泡成 uncaughtException 导致整个进程退出。
+  // 传入 error 后，会经 socket → req.emit('error')，被上面的 req.on('error') 接住。
+  return { abort: () => req.destroy(new Error('stream aborted by control plane')) };
 }
 
 /** 会话读/删代理的通用 GET 转发，返回 { statusCode, body } */

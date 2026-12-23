@@ -68,7 +68,7 @@ llm:
   effort_level: "max"
 
   # API 超时（毫秒），单任务最长执行时间
-  timeout_ms: 300000
+  timeout_ms: 600000
 
   # 单任务最大 agentic turns（API 往返次数），防无限循环
   max_turns: 200

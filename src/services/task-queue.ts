@@ -189,7 +189,6 @@ async function processItem(item: WorkerItem): Promise<void> {
       (sid) => { capturedSessionId = sid; },
       abortController.signal,
       () => { item.lastActivity = nowTs(); armTimeout(); },
-      () => { timeoutFired = true; },   // markTimeout: 控制面滑动超时触发
     );
 
     const wasAborted = abortController.signal.aborted;
@@ -276,7 +275,6 @@ function dispatchToRunner(
   onSessionId: (sessionId: string) => void,
   abortSignal: AbortSignal,
   onActivity: () => void,
-  markTimeout: () => void,
 ): Promise<SdkResult> {
   const httpCfg = getRunnerHttpConfig();
   const sdkOptions: RunSdkOptions = {
@@ -400,11 +398,13 @@ function dispatchToRunner(
           },
         );
 
-        // 外部取消：先调 runner /cancel，再断本地连接，并标记超时/取消语义由 processItem 收尾
+        // 外部取消：先调 runner /cancel，再断本地连接。
+        // 超时/取消的语义不在这里标记——timeoutFired 已由 armTimeout 的 setTimeout 回调
+        // 在 abort() 之前置位（超时路径）；管理员取消路径则保持 false，由 processItem 据
+        // wasAborted && !timeoutFired 正确落为 cancelled。这里调用 markTimeout 会把取消误判成超时。
         abortHandler = () => {
           cancelRunnerTask(runner.addr, taskId, httpCfg).catch(() => {});
           stream.abort();
-          markTimeout();
         };
         if (abortSignal.aborted) {
           abortHandler();
