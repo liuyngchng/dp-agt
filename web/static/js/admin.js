@@ -3336,6 +3336,7 @@ async function previewSessionFile(relPath) {
                 // PDF：用 iframe 内嵌浏览器 PDF 查看器
                 contentEl.style.display = 'none';
                 if (modeBtn) modeBtn.style.display = 'none';
+                if (closeBtn) closeBtn.style.marginLeft = 'auto';
                 if (pdfEl) {
                     pdfEl.src = j.data.content || '';
                     pdfEl.style.display = 'block';
