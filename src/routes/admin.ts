@@ -1463,8 +1463,11 @@ export function createAdminRouter(cfg: Config): Router {
       for (const entry of zip.getEntries()) {
         if (entry.isDirectory) continue;
         const name = entry.entryName.replace(/^\.?\/?/, '');
-        if (!name.endsWith('.md')) continue;
-        files[name] = entry.getData().toString('utf8');
+        const isMd = name.endsWith('.md');
+        const isDb = name.endsWith('.db');
+        if (!isMd && !isDb) continue;
+        const data = entry.getData();
+        files[name] = isDb ? data.toString('base64') : data.toString('utf8');
       }
       const stripped = stripTopDir(Object.keys(files), topDir);
       if ('error' in stripped) {
@@ -1490,13 +1493,16 @@ export function createAdminRouter(cfg: Config): Router {
 
     extract.on('entry', (header: any, stream: any, next: () => void) => {
       const name = header.name.replace(/^\.?\/?/, '');
-      if (header.type === 'directory' || !name.endsWith('.md')) {
+      const isMd = name.endsWith('.md');
+      const isDb = name.endsWith('.db');
+      if (header.type === 'directory' || (!isMd && !isDb)) {
         stream.resume(); next(); return;
       }
       const chunks: Buffer[] = [];
       stream.on('data', (chunk: Buffer) => chunks.push(chunk));
       stream.on('end', () => {
-        files[name] = Buffer.concat(chunks).toString('utf8');
+        const data = Buffer.concat(chunks);
+        files[name] = isDb ? data.toString('base64') : data.toString('utf8');
         next();
       });
     });
@@ -1995,8 +2001,8 @@ export function createAdminRouter(cfg: Config): Router {
 
   // 获取单个记忆文件内容
   router.get('/admin/memory/:filename/content', (req: Request, res: Response) => {
-    const content = getMemory(cfg.sys.data_dir, req.params.filename);
-    if (content === null) {
+    const mem = getMemory(cfg.sys.data_dir, req.params.filename);
+    if (mem === null) {
       res.status(404).json({ code: 1001, message: '记忆文件不存在' });
       return;
     }
@@ -2004,15 +2010,21 @@ export function createAdminRouter(cfg: Config): Router {
       code: 0,
       data: {
         filename: req.params.filename,
-        content,
-        hash: createHash('sha256').update(content, 'utf8').digest('hex'),
+        content: mem.content,
+        kind: mem.kind,
+        hash: createHash('sha256').update(mem.content, 'utf8').digest('hex'),
       },
     });
   });
 
   // 在线保存单个记忆 .md 文件（乐观锁：基于内容哈希的冲突检测，同提示词编辑）
+  // 仅支持 .md 文本编辑；.db 为二进制，不支持在线编辑。
   router.put('/admin/memory/:filename', async (req: Request, res: Response) => {
     const filename = req.params.filename;
+    if (!filename.toLowerCase().endsWith('.md')) {
+      res.status(400).json({ code: 1001, message: '仅支持编辑 .md 记忆文件' });
+      return;
+    }
     const { content, base_hash, force } = req.body as {
       content?: string; base_hash?: string; force?: boolean;
     };
@@ -2022,18 +2034,18 @@ export function createAdminRouter(cfg: Config): Router {
     }
 
     const current = getMemory(cfg.sys.data_dir, filename);
-    if (current === null) {
+    if (current === null || current.kind !== 'md') {
       res.status(404).json({ code: 1001, message: '记忆文件不存在' });
       return;
     }
 
-    const currentHash = createHash('sha256').update(current, 'utf8').digest('hex');
+    const currentHash = createHash('sha256').update(current.content, 'utf8').digest('hex');
     // 乐观锁：保存前内容已被他人/上传包改动，且未显式强制覆盖 → 409 返回服务端最新内容
     if (!force && base_hash && base_hash !== currentHash) {
       res.status(409).json({
         code: 1001,
         message: '文件已被他人修改，保存失败',
-        data: { filename, content: current, hash: currentHash },
+        data: { filename, content: current.content, hash: currentHash },
       });
       return;
     }
@@ -2073,17 +2085,18 @@ export function createAdminRouter(cfg: Config): Router {
     });
   });
 
-  // 上传记忆文件（单 .md 或 .tar.gz / .tgz / .zip 包）
+  // 上传记忆文件（单 .md / .db / .xmind，或 .tar / .tar.gz / .tgz / .zip 包）
   router.post('/admin/memory/upload', uploadMemory.single('file'), async (req: Request, res: Response) => {
     const file = req.file;
     if (!file) {
-      res.status(400).json({ code: 1001, message: '请选择 .md / .tar.gz / .tgz / .zip 文件' });
+      res.status(400).json({ code: 1001, message: '请选择 .md / .db / .xmind / .tar / .tar.gz / .tgz / .zip 文件' });
       return;
     }
 
-    // 记忆库规模限制：单文件 ≤ 100KB，文件数 ≤ 20，总量 ≤ 2MB。
-    // 索引表会注入每个任务的提示词，文件过多会拖长上下文；单文件过大读取时会吃掉大量 token。
-    const MAX_SINGLE_BYTES = 100 * 1024;
+    // 记忆库规模限制：.md 单文件 ≤ 100KB（会注入提示词），.db 单文件 ≤ 1MB（独立查询库，
+    // 不进提示词）；文件数 ≤ 20；总量 ≤ 2MB。
+    const MAX_SINGLE_MD_BYTES = 100 * 1024;
+    const MAX_SINGLE_DB_BYTES = 1024 * 1024;
     const MAX_FILES = 20;
     const MAX_TOTAL_BYTES = 2 * 1024 * 1024;
 
@@ -2097,26 +2110,35 @@ export function createAdminRouter(cfg: Config): Router {
     // 需还原为 UTF-8。纯 ASCII 文件名该转换是恒等，无副作用。
     const origName = decodeUploadFilename(file.originalname || '');
 
-    // 收集待写入的 .md 文件内容
-    const pending: Array<{ name: string; content: string }> = [];
-    if (/\.(md|xmind)$/i.test(origName) && !/\.tar\.gz$|\.tgz$|\.tar$|\.zip$/i.test(origName)) {
+    // 收集待写入的文件内容（.md 为 utf8 文本；.db 为 base64 编码二进制）
+    const pending: Array<{ name: string; content: string; bytes: number }> = [];
+    const pushFile = (name: string, content: string, bytes: number) => {
+      pending.push({ name, content, bytes });
+    };
+
+    const isArchive = /\.tar\.gz$|\.tgz$|\.tar$|\.zip$/i.test(origName);
+
+    if (!isArchive && /\.db$/i.test(origName)) {
+      // 单 .db 文件：base64 编码后交给 saveMemory 写回二进制
+      pushFile(origName, file.buffer.toString('base64'), file.buffer.length);
+    } else if (!isArchive && /\.(md|xmind)$/i.test(origName)) {
       if (/\.xmind$/i.test(origName)) {
         // 将 .xmind 脑图转为 Markdown，存为同名 .md
         try {
           const md = xmindToMarkdown(file.buffer);
-          pending.push({ name: origName.replace(/\.xmind$/i, '.md'), content: md });
+          pushFile(origName.replace(/\.xmind$/i, '.md'), md, Buffer.byteLength(md, 'utf8'));
         } catch (err) {
           res.status(400).json({ code: 1001, message: err instanceof Error ? err.message : 'xmind 解析失败' });
           return;
         }
       } else {
-        pending.push({ name: origName, content: file.buffer.toString('utf8') });
+        pushFile(origName, file.buffer.toString('utf8'), file.buffer.length);
       }
-    } else {
+    } else if (isArchive) {
       // 复用 extractArchive 解压，topDir=null 表示不剥离顶级目录
       const files = await extractArchive(file.buffer, origName, null);
       if (!files) {
-        res.status(400).json({ code: 1001, message: '无法解压文件。支持 .md / .xmind / .tar.gz / .tgz / .zip' });
+        res.status(400).json({ code: 1001, message: '无法解压文件。支持 .md / .db / .xmind / .tar.gz / .tgz / .zip' });
         return;
       }
       if ('error' in files) {
@@ -2124,23 +2146,30 @@ export function createAdminRouter(cfg: Config): Router {
         return;
       }
       for (const [name, content] of Object.entries(files)) {
-        if (!name.endsWith('.md')) continue;
-        pending.push({ name, content });
+        // extractArchive 已按扩展名：.db → base64，.md → utf8
+        const bytes = name.endsWith('.db')
+          ? Buffer.from(content, 'base64').length
+          : Buffer.byteLength(content, 'utf8');
+        pushFile(name, content, bytes);
       }
-    }
-
-    if (pending.length === 0) {
-      res.status(400).json({ code: 1001, message: '没有有效的 .md 文件' });
+    } else {
+      res.status(400).json({ code: 1001, message: '不支持的文件类型。支持 .md / .db / .xmind / .tar / .tar.gz / .tgz / .zip' });
       return;
     }
 
-    // 校验：单文件大小
+    if (pending.length === 0) {
+      res.status(400).json({ code: 1001, message: '没有有效的 .md / .db 文件' });
+      return;
+    }
+
+    // 校验：单文件大小（.md ≤ 100KB，.db ≤ 1MB）
     for (const p of pending) {
-      const bytes = Buffer.byteLength(p.content, 'utf8');
-      if (bytes > MAX_SINGLE_BYTES) {
+      const limit = p.name.endsWith('.db') ? MAX_SINGLE_DB_BYTES : MAX_SINGLE_MD_BYTES;
+      if (p.bytes > limit) {
+        const limitLabel = p.name.endsWith('.db') ? '1MB' : '100KB';
         res.status(400).json({
           code: 1001,
-          message: `文件「${p.name}」超过单文件上限 100KB（当前 ${(bytes / 1024).toFixed(1)}KB），请精简内容后重试`,
+          message: `文件「${p.name}」超过单文件上限 ${limitLabel}（当前 ${(p.bytes / 1024).toFixed(1)}KB），请精简内容后重试`,
         });
         return;
       }
@@ -2158,7 +2187,7 @@ export function createAdminRouter(cfg: Config): Router {
     }
 
     // 校验：总字节数
-    const incomingTotal = pending.reduce((sum, p) => sum + Buffer.byteLength(p.content, 'utf8'), 0);
+    const incomingTotal = pending.reduce((sum, p) => sum + p.bytes, 0);
     const existingKeptTotal = existing
       .filter(m => !pending.some(p => p.name === m.filename))
       .reduce((sum, m) => sum + m.size, 0);
@@ -2227,6 +2256,23 @@ export function createAdminRouter(cfg: Config): Router {
     const cu = getCurrentUser(_req);
     log.info({ by: cu?.uname, from_ip: clientIp(_req), ...result }, 'memory_sync_manual');
     res.json({ code: 0, data: result });
+  });
+
+  // 打包下载整个记忆库（data/memory/）为 tar.gz，包内文件名加 memory/ 前缀
+  router.get('/admin/memory/download', (_req: Request, res: Response) => {
+    const memoryDir = ensureMemoryDir(cfg.sys.data_dir);
+    const ts = nowReadable().replace(/[-: ]/g, '').replace(/\./g, '');
+    res.setHeader('Content-Type', 'application/gzip');
+    res.setHeader('Content-Disposition', `attachment; filename="memory-${ts}.tar.gz"`);
+    const pack = tarFs.pack(memoryDir, {
+      map(header) {
+        header.name = 'memory/' + header.name;
+        return header;
+      },
+    });
+    const gzip = createGzip();
+    pack.pipe(gzip).pipe(res);
+    pack.on('error', () => { if (!res.headersSent) res.status(500).end(); });
   });
 
   // ---- 数据管理（仅管理员） ----

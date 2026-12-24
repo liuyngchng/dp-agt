@@ -2,27 +2,41 @@
  * 记忆库存储 — Claude Agent SDK 按需业务知识库
  *
  * 记忆文件存放于 data/memory/（运行时数据，不进 git）。
- * 每个 .md 文件是一份业务背景知识（领导分工、部门职责、业务流程等），
+ * 支持 .md（业务知识 Markdown）与 .db（如历史拟办意见 SQLite 库）。
  * 通过 CLAUDE.md 中的索引注入，Claude 处理任务时按需 Read 读取完整内容。
  */
 import { readFileSync, readdirSync, statSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { join, basename } from 'node:path';
+import { join, basename, extname } from 'node:path';
 
 export interface MemoryItem {
-  filename: string;      // 文件名，如 xxx.md
-  title: string;         // 从文件第一行 # 提取
-  description: string;   // 标题后第一个非空段落，作为一句话说明
+  filename: string;      // 文件名，如 xxx.md / historical_opinions.db
+  title: string;         // .md：从文件第一行 # 提取；.db：用文件名
+  description: string;   // .md：标题后第一个非空段落；.db：标注文件类型
   size: number;          // 文件字节数
   updated_at: string;    // 文件修改时间（ISO 字符串）
+  kind: 'md' | 'db';     // 文件类型
 }
 
-/** 解析单个 .md 文件的标题与说明 */
+/** 解析单个记忆文件的标题与说明 */
 function parseMemory(filePath: string, filename: string): MemoryItem {
-  let title = filename.replace(/\.md$/i, '');
-  let description = '';
+  const ext = extname(filename).toLowerCase();
   const st = statSync(filePath);
   const size = st.size;
   const updated_at = st.mtime.toISOString();
+
+  if (ext === '.db') {
+    return {
+      filename,
+      title: filename.replace(/\.db$/i, ''),
+      description: 'SQLite 数据库文件',
+      size,
+      updated_at,
+      kind: 'db',
+    };
+  }
+
+  let title = filename.replace(/\.md$/i, '');
+  let description = '';
   try {
     const content = readFileSync(filePath, 'utf8');
     const lines = content.split(/\r?\n/);
@@ -43,7 +57,7 @@ function parseMemory(filePath: string, filename: string): MemoryItem {
       if (line.startsWith('#')) afterTitle = true;
     }
   } catch { /* ignore */ }
-  return { filename, title, description, size, updated_at };
+  return { filename, title, description, size, updated_at, kind: 'md' };
 }
 
 export function getMemoryDir(dataDir: string): string {
@@ -56,13 +70,14 @@ export function ensureMemoryDir(dataDir: string): string {
   return dir;
 }
 
-/** 列出所有记忆文件 */
+/** 列出所有记忆文件（.md + .db） */
 export function listMemories(dataDir: string): MemoryItem[] {
   const dir = getMemoryDir(dataDir);
   if (!exists(dir)) return [];
   const items: MemoryItem[] = [];
   for (const entry of readdirSync(dir)) {
-    if (!entry.endsWith('.md')) continue;
+    const ext = extname(entry).toLowerCase();
+    if (ext !== '.md' && ext !== '.db') continue;
     const full = join(dir, entry);
     if (!statSync(full).isFile()) continue;
     items.push(parseMemory(full, entry));
@@ -71,42 +86,67 @@ export function listMemories(dataDir: string): MemoryItem[] {
   return items;
 }
 
-/** 读取全部记忆文件内容（用于控制面 → runner 全量同步），返回 文件名 → 内容 */
+/** 取出单个记忆文件的绝对路径（只读用） */
+export function getMemoryPath(dataDir: string, filename: string): string | null {
+  const safe = sanitizeFilename(filename);
+  if (!safe) return null;
+  const full = join(getMemoryDir(dataDir), safe);
+  if (!exists(full)) return null;
+  return full;
+}
+
+/** 读取全部记忆文件内容（用于控制面 → runner 全量同步），返回 文件名 → 内容。
+ *  `.md` 用 utf8 文本；`.db`（如历史拟办意见库）用 base64 编码，runner 侧据此解码写回二进制。
+ */
 export function readAllMemories(dataDir: string): Record<string, string> {
   const dir = getMemoryDir(dataDir);
   const out: Record<string, string> = {};
   if (!exists(dir)) return out;
   for (const entry of readdirSync(dir)) {
-    if (!entry.endsWith('.md')) continue;
+    const ext = extname(entry).toLowerCase();
+    if (ext !== '.md' && ext !== '.db') continue;
     const full = join(dir, entry);
     if (!statSync(full).isFile()) continue;
     try {
-      out[entry] = readFileSync(full, 'utf8');
+      if (ext === '.db') {
+        out[entry] = readFileSync(full).toString('base64');
+      } else {
+        out[entry] = readFileSync(full, 'utf8');
+      }
     } catch { /* skip */ }
   }
   return out;
 }
 
-/** 读取单个记忆文件内容 */
-export function getMemory(dataDir: string, filename: string): string | null {
+/** 读取单个记忆文件内容。`.md` 返回 utf8 文本；`.db` 返回 base64 字符串。不存在或非法返回 null。 */
+export function getMemory(dataDir: string, filename: string): { content: string; kind: 'md' | 'db' } | null {
   const safe = sanitizeFilename(filename);
   if (!safe) return null;
   const full = join(getMemoryDir(dataDir), safe);
   if (!exists(full)) return null;
   try {
-    return readFileSync(full, 'utf8');
+    const ext = extname(safe).toLowerCase();
+    if (ext === '.db') {
+      return { content: readFileSync(full).toString('base64'), kind: 'db' };
+    }
+    return { content: readFileSync(full, 'utf8'), kind: 'md' };
   } catch {
     return null;
   }
 }
 
-/** 写入记忆文件（同名覆盖） */
+/** 写入记忆文件（同名覆盖）。`.md` 按 utf8 文本写；`.db` 按 base64 解码后写二进制。 */
 export function saveMemory(dataDir: string, filename: string, content: string): string {
   ensureMemoryDir(dataDir);
   const safe = sanitizeFilename(filename);
   if (!safe) throw new Error('非法文件名: ' + filename);
   const full = join(getMemoryDir(dataDir), safe);
-  writeFileSync(full, content, 'utf8');
+  const ext = extname(safe).toLowerCase();
+  if (ext === '.db') {
+    writeFileSync(full, Buffer.from(content, 'base64'));
+  } else {
+    writeFileSync(full, content, 'utf8');
+  }
   return safe;
 }
 
@@ -130,11 +170,12 @@ export function clearAllMemories(dataDir: string): number {
   return deleted;
 }
 
-/** 文件名安全校验：仅保留 basename，拒绝路径穿越 */
+/** 文件名安全校验：仅保留 basename，拒绝路径穿越；只允许 .md 和 .db */
 function sanitizeFilename(filename: string): string {
   const b = basename(filename.replace(/\\/g, '/'));
   if (!b || b === '.' || b === '..') return '';
-  if (!b.endsWith('.md')) return '';
+  const ext = extname(b).toLowerCase();
+  if (ext !== '.md' && ext !== '.db') return '';
   return b;
 }
 

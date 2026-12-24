@@ -119,6 +119,11 @@ export function buildEnv(cfg: Config, skipClaudeConfigDir?: boolean): Record<str
   env.CLAUDE_CODE_ATTRIBUTION_HEADER = l.attribution_header ? '1' : '0';
   env.CLAUDE_CODE_AUTO_MODE_SERVER = l.auto_mode_server ? '1' : '0';
 
+  // 记忆库目录（runner 本地落地路径）。CLAUDE.md 索引与历史意见库查询都依赖它。
+  // 与控制面 buildClaudeMd 使用的 cfg.sys.data_dir + '/memory' 保持一致，
+  // runner 侧 /sync-memory 也是按同一路径落盘。
+  env.DP_MEMORY_DIR = join(cfg.sys.data_dir, 'memory');
+
   return env;
 }
 
@@ -158,10 +163,10 @@ export async function buildClaudeMd(dataDir?: string): Promise<string> {
     return sectionContent ?? '';
   });
 
-  // 注入业务知识记忆库索引
+  // 注入业务知识记忆库索引（仅 .md；.db 等二进制不注入索引，由具体提示词按需用 sqlite3 查询）
   const dataRoot = dataDir || join(process.cwd(), 'data');
   const memoryDir = getMemoryDir(dataRoot);
-  const memItems = listMemories(dataRoot);
+  const memItems = listMemories(dataRoot).filter((m) => m.kind === 'md');
   if (memItems.length > 0) {
     let memBlock = '\n## 业务知识记忆库\n\n';
     memBlock += '以下是可用的业务背景知识文件，存储于 `' + memoryDir + '` 目录。';

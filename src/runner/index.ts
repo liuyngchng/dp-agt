@@ -190,15 +190,26 @@ app.post('/sync-memory', (req: Request, res: Response) => {
     // 写入/覆盖每个文件
     let written = 0;
     for (const [name, content] of Object.entries(files)) {
-      // 只接受 .md，且拒绝路径穿越（name 只能是纯文件名）
-      if (!name.endsWith('.md')) continue;
+      // 只接受 .md（utf8 文本）与 .db（base64 编码二进制），且拒绝路径穿越（name 只能是纯文件名）
+      const isMd = name.endsWith('.md');
+      const isDb = name.endsWith('.db');
+      if (!isMd && !isDb) continue;
       const safe = name.replace(/\\/g, '/').split('/').pop() || '';
       if (!safe || safe === '.' || safe === '..' || safe !== name) continue;
-      writeFileSync(join(resolvedTarget, safe), String(content), 'utf8');
+      const target = join(resolvedTarget, safe);
+      if (isDb) {
+        const buf = Buffer.from(String(content), 'base64');
+        writeFileSync(target, buf);
+        // 特殊标记：方便排查「runner 是否已加载支持 .db 的新代码」。
+        // grep 关键字 MEMORY_DB_SYNCED 即可确认 db 真的被 runner 写盘。
+        log.info({ dbFile: safe, bytes: buf.length, target: target }, 'MEMORY_DB_SYNCED');
+      } else {
+        writeFileSync(target, String(content), 'utf8');
+      }
       written++;
     }
 
-    log.info({ target_dir: resolvedTarget, files: written }, 'runner_memory_synced');
+    log.info({ target_dir: resolvedTarget, files: written, hasDbSupport: true }, 'runner_memory_synced');
     res.json({ code: 0, message: '已同步', count: written });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

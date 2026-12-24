@@ -156,7 +156,7 @@
             <!-- ========== 记忆管理 ========== -->
             <div class="cfg-section" id="section-memory">
                 <h2><i class="fas fa-memory"></i> 记忆管理</h2>
-                <p>上传业务背景知识作为 Agent 的按需记忆。索引表会注入每个任务的提示词，量大将拖长上下文，请保持精简。单文件 ≤ 100KB，最多 20 个文件，总量 ≤ 2MB。文件存入 <code>data/memory/</code>，下一个新任务生效。支持 <code>.md</code> 单文件、<code>.xmind</code> 脑图（单独上传自动转 Markdown），或 <code>.tar</code> / <code>.tar.gz</code> / <code>.tgz</code> / <code>.zip</code> 批量包（包内仅 <code>.md</code> 生效）。</p>
+                <p>上传业务背景知识作为 Agent 的按需记忆。索引表会注入每个任务的提示词，量大将拖长上下文，请保持精简。.md 单文件 ≤ 100KB，.db 单文件 ≤ 1MB，最多 20 个文件，总量 ≤ 2MB。文件存入 <code>data/memory/</code>，下一个新任务生效。支持 <code>.md</code> / <code>.db</code> / <code>.xmind</code> 单文件，或 <code>.tar</code> / <code>.tar.gz</code> / <code>.tgz</code> / <code>.zip</code> 批量包。</p>
 
                 <!-- 横向子 tab -->
                 <div class="sub-tabs" style="display:flex;gap:8px;margin:20px 0 24px;border-bottom:2px solid #eef1f6;">
@@ -167,8 +167,9 @@
                 <!-- Tab 1：文件列表 -->
                 <div class="sub-panel active" id="sub-memory-list">
                     <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
-                        <button class="cfg-btn cfg-btn-save" style="flex-shrink:0;" onclick="syncMemoryToRunners()"><i class="fas fa-sync-alt"></i> 同步到 Runner</button>
-                        <button class="cfg-btn cfg-btn-warn" style="flex-shrink:0;" onclick="clearAllMemories()"><i class="fas fa-broom"></i> 清空全部</button>
+                        <button class="cfg-btn cfg-btn-save" style="flex-shrink:0;" onclick="syncMemoryToRunners()"><i class="fas fa-sync-alt"></i> 同步</button>
+                        <button class="cfg-btn cfg-btn-warn" style="flex-shrink:0;" onclick="clearAllMemories()"><i class="fas fa-broom"></i> 清空</button>
+                        <button class="cfg-btn cfg-btn-reset" style="flex-shrink:0;" onclick="downloadMemory()"><i class="fas fa-download"></i> 下载</button>
                         <span id="memorySyncResult" style="font-size:0.85rem;color:#888;flex:1;min-width:0;overflow-wrap:anywhere;">上传/删除后自动同步；新 session 生效。</span>
                     </div>
                     <div class="table-scroll">
@@ -182,7 +183,7 @@
                 <!-- Tab 2：文件上传 -->
                 <div class="sub-panel" id="sub-memory-upload">
                     <div style="display:flex;align-items:center;gap:12px;max-width:640px;">
-                        <input type="file" id="memoryFileInput" accept=".md,.xmind,.tar,.tar.gz,.tgz,.zip" style="display:none;">
+                        <input type="file" id="memoryFileInput" accept=".md,.db,.xmind,.tar,.tar.gz,.tgz,.zip" style="display:none;">
                         <label for="memoryFileInput" class="file-btn"><i class="fas fa-folder-open"></i> 选择文件</label>
                         <span class="file-name" id="memoryFileName" style="flex:1;">未选择文件</span>
                         <button class="cfg-btn cfg-btn-save" onclick="uploadMemory()"><i class="fas fa-upload"></i> 上传</button>

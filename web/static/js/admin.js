@@ -299,16 +299,26 @@ async function loadMemories() {
             tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#999;padding:24px;">暂无记忆文件，请上传业务知识文档</td></tr>';
             return;
         }
-        tbody.innerHTML = items.map((m, idx) => `<tr>
-            <td class="col-seq">${idx + 1}</td>
-            <td>${escHtml(m.filename)}</td>
-            <td class="col-date">${fmtTs(m.updated_at)}</td>
-            <td>${fmtSize(m.size)}</td>
-            <td class="col-action">
-                <button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="previewMemory('${escJs(m.filename)}')" title="编辑" style="margin-right:4px;"><i class="fas fa-edit"></i></button>
-                <button class="cfg-btn-danger-sm" onclick="deleteMemoryFile('${escJs(m.filename)}')" title="删除"><i class="fas fa-trash-alt"></i></button>
-            </td>
-        </tr>`).join('');
+        tbody.innerHTML = items.map((m, idx) => {
+            const isDb = m.kind === 'db';
+            // .db 无编辑能力，用一个不可见的占位按钮保持与 .md 行的删除按钮位置对齐
+            const editBtn = isDb
+                ? `<button class="cfg-btn-sm cfg-btn-icon" disabled style="visibility:hidden;margin-right:4px;"><i class="fas fa-edit"></i></button>`
+                : `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="previewMemory('${escJs(m.filename)}')" title="编辑" style="margin-right:4px;"><i class="fas fa-edit"></i></button>`;
+            const typeBadge = isDb
+                ? `<span class="badge" style="margin-left:6px;background:#5c6bc0;color:#fff;font-size:0.7rem;padding:2px 6px;border-radius:4px;">db</span>`
+                : '';
+            return `<tr>
+                <td class="col-seq">${idx + 1}</td>
+                <td>${escHtml(m.filename)}${typeBadge}</td>
+                <td class="col-date">${fmtTs(m.updated_at)}</td>
+                <td>${fmtSize(m.size)}</td>
+                <td class="col-action">
+                    ${editBtn}
+                    <button class="cfg-btn-danger-sm" onclick="deleteMemoryFile('${escJs(m.filename)}')" title="删除"><i class="fas fa-trash-alt"></i></button>
+                </td>
+            </tr>`;
+        }).join('');
     } catch (err) {
         document.getElementById('memoryTbody').innerHTML = '<tr><td colspan="5" style="text-align:center;color:#e53e3e;padding:24px;">加载失败: ' + escHtml(err.message) + '</td></tr>';
     }
@@ -756,6 +766,17 @@ async function syncMemoryToRunners() {
         if (resultEl) resultEl.innerHTML = '<span style="color:#e53935;">✗ 同步失败: ' + escHtml(err.message) + '</span>';
         toast('同步失败: ' + err.message, 'error');
     }
+}
+
+function downloadMemory() {
+    // 直接以浏览器下载方式拉取打包好的 tar.gz
+    const a = document.createElement('a');
+    a.href = API + '/memory/download';
+    a.download = '';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    toast('开始下载记忆库', 'success');
 }
 
 function escJs(s) {

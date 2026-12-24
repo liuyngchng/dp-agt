@@ -68,3 +68,48 @@ zgrep -h 'callback_response' app.*.log* | grep 'xxxx' | jq .
 - **只查某天**：把 glob 换成具体日期，如 `zgrep 'xxxx' app.2025-11-23.*.log*`
 - **同一 `linkid` 有多轮任务**（session 复用）时，用 `task_id` 区分每次提交：先由 `api_request_completed` 拿到 `task_id`，再用 `grep '<task_id>'` 追对应的 `SDK` / `callback`记录
 - **注意脱敏**：`request_received` 的 `body` 会打印原始请求体，可能含真实单位/人名，导出或贴出日志前先按需脱敏
+
+## 5. 子智能体（`Agent` 工具）触发排查
+
+某些任务（如 `doc1/auto` 的步骤 3B）会通过 `Agent` 工具启动一个独立的子智能体（Plan B）。子智能体的触发情况不落在 `data/logs/` 的文本日志里，需查数据库 `sdk_traces` 表（保存了 Agent SDK 全量消息流 JSON）。
+
+**① 判断子智能体是否被触发**
+
+子智能体被调用时，trace 中会出现 `"name":"Agent"` 的 `tool_use` 块：
+
+```bash
+sqlite3 data/app.db \
+  "SELECT task_id FROM sdk_traces WHERE sdk_trace LIKE '%\"name\":\"Agent\"%' ORDER BY id DESC LIMIT 10;"
+```
+
+返回的 `task_id` 即调用了子智能体的任务。
+
+**② 判断子智能体是否完成并返回**
+
+子智能体返回结果时，trace 中会有对应 `tool_use_id` 的 `tool_result` 块，且内容含子智能体输出的 JSON（如 `opinion_text`、`suggest_leaders`）：
+
+```bash
+# 找到有 tool_result 的任务
+sqlite3 data/app.db \
+  "SELECT task_id FROM sdk_traces WHERE sdk_trace LIKE '%\"type\":\"tool_result\"%' AND sdk_trace LIKE '%opinion_text%' ORDER BY id DESC LIMIT 10;"
+```
+
+**③ 子智能体产生的消息会带 `agent_id`**
+
+主线程消息无 `agent_id`，子智能体产生的消息带 `agent_id` 字段，可据此区分主/子智能体：
+
+```bash
+sqlite3 data/app.db \
+  "SELECT task_id FROM sdk_traces WHERE sdk_trace LIKE '%\"agent_id\"%' ORDER BY id DESC LIMIT 10;"
+```
+
+**④ 关键判断对照表**
+
+| 现象 | 含义 |
+|------|------|
+| trace 有 `"name":"Agent"` 的 `tool_use` | ✅ 子智能体已触发 |
+| 有 `tool_use` 且后续有 `tool_result` | ✅ 子智能体完成并返回结果 |
+| 搜不到 `"name":"Agent"` | ❌ 子智能体未被调用（主智能体未执行该步骤） |
+| 有 `tool_use` 但无对应 `tool_result` | ❌ 子智能体启动后异常，查任务 `error_message` |
+
+> 说明：完整的消息流也可在管理后台「任务详情 → sdk_output / SDK Trace」查看，`Agent` 工具的 `tool_use.input.prompt` 即传给子智能体的提示词，`tool_result` 里的 `text` 即子智能体的最终输出。
