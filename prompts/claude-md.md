@@ -49,6 +49,18 @@ curl -s -k --noproxy '*' -w'\n' -X POST "${DP_DOC_DOC_UTIL_URL}/extract/txt" \
 - 用 `--noproxy '*'` 绕过代理直连；
 - 文件大小上限 64 MB
 
+## 扫描版文档处理（正文为图片、无文字层）
+
+不少 `.doc`/`.docx` 正文其实是「扫描件」：扩展名是 Word，内容却是整页扫描图片、没有文字层。这类文件用 doc-util 直接提取整文档会返回空 `text`，需拆出图片逐页 OCR。
+
+1. 下载后先 `file` 判真实格式（不要信扩展名）：`PK` 开头 = `.docx`（ZIP 包）；`D0 CF 11 E0` = 真 `.doc`（OLE2）。
+2. 先直接送 doc-util 提取一次文本。若 `text` 为空，多半是扫描版，按真实格式处理：
+   - 真 `.doc`（OLE2）：先 `/convert/doc` 转 `.docx` 再解压。
+   - 实为 `.docx`（`PK` 头）：**不要调用 `/convert/doc`**（它只接受 OLE2 的 `.doc`，对 `.docx` 会报 `unsupported file type`），直接解压。
+   - 解压：`unzip -o 文件 -d "${DP_TASK_ID}_extract"`（用 `$DP_TASK_ID` 唯一目录防残留）。查 `word/document.xml`：含 `<w:t>` → 文字版，可从 XML 自行提取文字；几乎无 `<w:t>`、只有 `<w:pict>`/`<w:drawing>` 图片 → 扫描版。
+   - 扫描版：取 `word/media/` 下的图片（`image1.png`、`image2.png`…，按文件名数字顺序即页码顺序），逐页送 doc-util 提取（`-F "file=@图片"`），合并各页 `text` 即为正文。
+3. 混合型（文字层不全、主体在图片里）：先提取 `document.xml` 文字，再对 `media` 图片 OCR，合并去重。
+
 ## 印章识别服务[`seal-util`]
 
 本服务可精确地识别文档中的印章文字（尤其蓝色/黑色章、椭圆章、模糊章等 `doc-util` 印章字段识别不佳的场景），接收整页文档或图片，自动定位圆形/椭圆印章（不限颜色），并可识别环形/中心文字。
