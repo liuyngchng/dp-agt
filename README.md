@@ -442,3 +442,19 @@ curl -s -k --noproxy '*' -w'\n' -X GET '{{sys.org_api_url}}/dept/tree' \
 | 前端 | Vanilla JS SPA |
 | 部署 | Docker, 自签 HTTPS |
 | 横向扩展 | 控制面 + 无状态 runner（微服务，每服务一台机器） |
+
+
+
+## LLM 控制
+
+建议的参数
+
+```yaml
+generation:
+  temperature: 0.1          # 比起草场景更低，路由/抽取类任务接近确定性
+  max_tokens: 4096        	# 流转摘要和拟办意见都很短，压低上限可防跑偏
+  top_p: 0.95               # 轻微收紧即可，不必太激进
+  presence_penalty: 0.0     # 保持 0
+  frequency_penalty: 0.0    # 保持 0
+  repetition_penalty: 1.0 # 保持 1.0
+```
