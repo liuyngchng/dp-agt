@@ -159,17 +159,15 @@ export function startOnlyOfficeDownloadServer(cfg: Config, port: number): Return
   });
 
   server.on('error', (err) => {
-    log.error({ port, error: String(err) }, 'onlyoffice_download_server_error');
-    // 端口占用等错误只记录，不让异常向上冒泡导致主进程崩溃
+    log.warn({ port, error: String(err) }, 'onlyoffice_download_server_error');
   });
 
-  // 异步监听失败由上面的 error 事件捕获，这里不抛异常
   try {
     server.listen(port, () => {
       log.info({ port }, 'onlyoffice_download_server_started');
     });
   } catch (err) {
-    log.error({ port, error: String(err) }, 'onlyoffice_download_server_listen_failed');
+    log.warn({ port, error: String(err) }, 'onlyoffice_download_server_listen_failed');
   }
 
   return server;

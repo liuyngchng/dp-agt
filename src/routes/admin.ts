@@ -171,7 +171,8 @@ function proxyOnlyOffice(targetBase: string, req: Request, res: Response): void 
   let targetUrl: URL;
   try {
     targetUrl = new URL(targetBase.replace(/\/+$/, '') + upstreamPath);
-  } catch {
+  } catch (err) {
+    log.warn({ error: String(err), targetBase }, 'onlyoffice_proxy_invalid_target');
     res.status(502).json({ code: 1001, message: 'ONLYOFFICE 代理地址非法' });
     return;
   }
@@ -184,36 +185,66 @@ function proxyOnlyOffice(targetBase: string, req: Request, res: Response): void 
     if (typeof v === 'string') headers[k] = v;
   }
 
-  const proxyReq = doReq({
-    protocol: targetUrl.protocol,
-    hostname: targetUrl.hostname,
-    port: targetUrl.port || (targetUrl.protocol === 'https:' ? 443 : 80),
-    path: targetUrl.pathname + targetUrl.search,
-    method: req.method,
-    headers,
-    ...(targetUrl.protocol === 'https:' ? { rejectUnauthorized: false } : {}),
-  }, (proxyRes: HttpIncomingMessage) => {
-    res.status(proxyRes.statusCode || 500);
-    for (const [k, v] of Object.entries(proxyRes.headers)) {
-      if (k === 'connection' || k === 'transfer-encoding' || k === 'content-length') continue;
-      if (Array.isArray(v)) res.setHeader(k, v);
-      else if (typeof v === 'string') res.setHeader(k, v);
-    }
-    // 关键：让浏览器/上游认为响应来自 dp-agt 同源
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    proxyRes.pipe(res);
-  });
-
-  proxyReq.on('error', (err) => {
+  let settled = false;
+  const fail = (err: Error) => {
+    if (settled) return;
+    settled = true;
+    log.warn({ error: err.message, target: targetBase, path: upstreamPath }, 'onlyoffice_proxy_failed');
     if (!res.headersSent) {
-      res.status(502).json({ code: 1001, message: 'ONLYOFFICE 代理请求失败: ' + err.message });
+      res.status(502).json({ code: 1001, message: 'ONLYOFFICE 代理请求失败' });
     } else {
-      res.destroy();
+      try { res.destroy(); } catch { /* 忽略二次错误 */ }
     }
+  };
+
+  // 浏览器/客户端断开：静默清理，避免 unhandled error
+  res.on('error', (err) => {
+    log.warn({ error: err.message }, 'onlyoffice_proxy_client_aborted');
+    settled = true;
   });
 
-  // 有请求体（如 POST）时透传
-  req.pipe(proxyReq);
+  let proxyReq: ReturnType<typeof doReq>;
+  try {
+    proxyReq = doReq({
+      protocol: targetUrl.protocol,
+      hostname: targetUrl.hostname,
+      port: targetUrl.port || (targetUrl.protocol === 'https:' ? 443 : 80),
+      path: targetUrl.pathname + targetUrl.search,
+      method: req.method,
+      headers,
+      ...(targetUrl.protocol === 'https:' ? { rejectUnauthorized: false } : {}),
+    }, (proxyRes: HttpIncomingMessage) => {
+      // 上游响应头已到
+      res.status(proxyRes.statusCode || 500);
+      for (const [k, v] of Object.entries(proxyRes.headers)) {
+        if (k === 'connection' || k === 'transfer-encoding' || k === 'content-length') continue;
+        if (Array.isArray(v)) res.setHeader(k, v);
+        else if (typeof v === 'string') res.setHeader(k, v);
+      }
+      res.setHeader('Access-Control-Allow-Origin', '*');
+
+      // 上游中途断开：销毁客户端连接，避免挂死或 unhandled error
+      proxyRes.on('error', (err) => {
+        log.warn({ error: err.message }, 'onlyoffice_proxy_upstream_aborted');
+        if (!res.headersSent) fail(err);
+        else { try { res.destroy(); } catch { /* 忽略 */ } }
+      });
+
+      proxyRes.pipe(res);
+    });
+  } catch (err) {
+    fail(err instanceof Error ? err : new Error(String(err)));
+    return;
+  }
+
+  proxyReq.on('error', (err) => fail(err));
+
+  // 有请求体（如 POST）时透传；GET 无 body 时立即结束
+  try {
+    req.pipe(proxyReq);
+  } catch (err) {
+    fail(err instanceof Error ? err : new Error(String(err)));
+  }
 }
 
 export function createAdminRouter(cfg: Config): Router {
@@ -885,6 +916,7 @@ export function createAdminRouter(cfg: Config): Router {
    *  仅在 ONLYOFFICE JWT 已配置且下载服务正常时可用；
    *  docx/doc 等原有 doc-util 支持的类型应优先走 /file-content 回退。 */
   router.get('/admin/sessions/:session_id/onlyoffice-preview', adminOnlyMiddleware, async (req: Request, res: Response) => {
+    try {
     const { session_id } = req.params;
     const relPath = req.query.path as string | undefined;
     if (!relPath) {
@@ -941,12 +973,22 @@ export function createAdminRouter(cfg: Config): Router {
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(html);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      log.warn({ error: msg, session_id: req.params.session_id, path: req.query.path }, 'onlyoffice_preview_failed');
+      res.status(500).json({ code: 1001, message: 'ONLYOFFICE 预览失败' });
+    }
   });
 
   /** ONLYOFFICE 同源反向代理：把 /admin/onlyoffice-proxy/* 转发到内部 DS。
    *  浏览器只与 dp-agt 同源交互，消除混合内容/跨域/证书问题。 */
   router.all('/admin/onlyoffice-proxy/*', adminOnlyMiddleware, (req: Request, res: Response) => {
     const dsUrl = process.env.ONLYOFFICE_DS_URL || 'http://onlyoffice-document-server:80';
+    if (!dsUrl) {
+      log.warn({}, 'onlyoffice_proxy_disabled_no_ds_url');
+      res.status(503).json({ code: 1001, message: 'ONLYOFFICE 未配置' });
+      return;
+    }
     proxyOnlyOffice(dsUrl, req, res);
   });
 
