@@ -1033,7 +1033,7 @@ export function createAdminRouter(cfg: Config): Router {
       fileBuf = readFileSync(fullPath);
     }
 
-    // ── Word 文档：按真实格式（magic number）决定是否转 docx ──
+    // ── Word 文档：按真实格式（magic number）决定 fileType ──
     let finalName = base;            // 最终交给 ONLYOFFICE 的文件名
     let downloadRelPath = relPath;   // 下载服务器定位文件的相对路径
     let cacheFile = false;           // 是否从 ONLYOFFICE 缓存目录读
@@ -1041,6 +1041,9 @@ export function createAdminRouter(cfg: Config): Router {
 
     const wordReal = detectWordRealFormat(fileBuf.subarray(0, 8));
     const isWord = ext === 'doc' || ext === 'docx';
+    // [实验] 暂不把 .doc 转 docx，直接交给 ONLYOFFICE（其内部 converter 支持 .doc）。
+    // 若 .doc 预览仍失败，再恢复下方被注释的转换逻辑。
+    /*
     if (isWord && wordReal === 'doc') {
       // 真实老 .doc：调 doc-util /convert/doc 转 docx（doc-util 内部有内容哈希缓存）
       const docUtilUrl = promptConfigStore.getPlain('doc.doc_util_url');
@@ -1077,7 +1080,7 @@ export function createAdminRouter(cfg: Config): Router {
       cacheFile = true;
       finalExt = 'docx';
       log.info({ session_id: session.session_id, path: relPath, output: cacheRel, size: docxBuf.length }, 'doc_to_docx_converted');
-    } else if (isWord && wordReal === 'docx') {
+    } else */if (isWord && wordReal === 'docx') {
       // 真实是 docx（无论扩展名是 .doc 还是 .docx）：直接用原始文件，但 fileType 必须按 docx 解析
       finalExt = 'docx';
       finalName = base.replace(/\.doc$/i, '') + '.docx';

@@ -218,21 +218,41 @@ export function buildOnlyOfficeHtml(input: OnlyOfficeHtmlInput): string {
   *{margin:0;padding:0;box-sizing:border-box}
   html,body{height:100%;overflow:hidden;background:#f5f5f5}
   #placeholder{width:100%;height:100%}
+  #loading{position:absolute;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#f5f5f5}
+  .spinner{width:42px;height:42px;border:4px solid #d9d9d9;border-top-color:#3b82f6;border-radius:50%;animation:spin .8s linear infinite}
+  .loading-text{margin-top:16px;color:#666;font:14px/1.5 sans-serif}
+  @keyframes spin{to{transform:rotate(360deg)}}
   #fallback{display:none;padding:48px 24px;text-align:center;color:#999;font-family:sans-serif}
 </style>
 </head>
 <body>
 <div id="placeholder"></div>
+<div id="loading"><div class="spinner"></div><div class="loading-text">正在加载文档…</div></div>
 <div id="fallback">无法加载 ONLYOFFICE 编辑器。请检查 Document Server 是否已启动，或稍后重试。</div>
 <script src="${apiJs}"></script>
 <script>
 (function(){
-  if (typeof DocsAPI === "undefined") {
+  var loading = document.getElementById("loading");
+  var fallback = document.getElementById("fallback");
+  function hideLoading(){
+    if (loading) loading.style.display = "none";
+  }
+  function showFallback(){
+    if (loading) loading.style.display = "none";
     document.getElementById("placeholder").style.display = "none";
-    document.getElementById("fallback").style.display = "block";
+    if (fallback) fallback.style.display = "block";
+  }
+  if (typeof DocsAPI === "undefined") {
+    showFallback();
     return;
   }
-  new DocsAPI.DocEditor("placeholder", ${configJson});
+  var editorConfig = ${configJson};
+  editorConfig.events = {
+    onAppReady: hideLoading,
+    onDocumentReady: hideLoading,
+    onError: showFallback
+  };
+  new DocsAPI.DocEditor("placeholder", editorConfig);
 })();
 </script>
 </body>
