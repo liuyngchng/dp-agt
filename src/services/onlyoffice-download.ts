@@ -13,7 +13,7 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { getLogger } from '../logger.js';
 import { sessionsStore } from '../store.js';
-import { verifyDownloadToken, getOnlyOfficeDownloadSecret } from './onlyoffice-helper.js';
+import { verifyDownloadToken, getOnlyOfficeDownloadSecret, onlyOfficeCacheDir } from './onlyoffice-helper.js';
 import { sanitizeDirName } from './sdk-runner.js';
 import { getRunnerHttpConfig, getRunnerById } from './dispatcher.js';
 import { extOf } from './file-preview.js';
@@ -96,7 +96,7 @@ export function startOnlyOfficeDownloadServer(cfg: Config, port: number): Return
       return;
     }
 
-    const { session_id, path: relPath } = payload;
+    const { session_id, path: relPath, cache: isCache } = payload;
     const session = sessionsStore.get(session_id);
     if (!session) {
       res.writeHead(404).end('session not found');
@@ -106,37 +106,59 @@ export function startOnlyOfficeDownloadServer(cfg: Config, port: number): Return
     let fileBuf: Buffer;
     const fileName = relPath.split('/').pop() || 'download';
 
-    const runnerAddr = resolveSessionRunnerAddr(session);
-    if (runnerAddr) {
-      try {
-        fileBuf = await downloadFromRunner(runnerAddr,
-          `/session/${encodeURIComponent(session.session_id)}/file-download?path=${encodeURIComponent(relPath)}`);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        log.warn({ sessionId: session_id, path: relPath, error: msg }, 'onlyoffice_download_runner_failed');
-        res.writeHead(502).end('从 runner 读取文件失败');
-        return;
-      }
-    } else {
-      const workDir = join(cfg.sys.runtime_dir, 'tasks', sanitizeDirName(session.session_id));
-      const fullPath = join(workDir, relPath);
-
-      // 防止路径穿越
-      if (!fullPath.startsWith(workDir + '/') && fullPath !== workDir) {
+    // ── 缓存文件（doc→docx 转换产物）：直接从控制面本地 onlyoffice-cache 读 ──
+    if (isCache) {
+      const cacheRoot = onlyOfficeCacheDir(cfg.sys.runtime_dir);
+      const cacheAbs = join(cacheRoot, relPath);
+      if (!cacheAbs.startsWith(cacheRoot + '/') && cacheAbs !== cacheRoot) {
         res.writeHead(403).end('path traversal denied');
         return;
       }
-      if (!existsSync(fullPath) || lstatSync(fullPath).isDirectory()) {
-        res.writeHead(404).end('file not found');
+      if (!existsSync(cacheAbs) || lstatSync(cacheAbs).isDirectory()) {
+        res.writeHead(404).end('cache file not found');
         return;
       }
-
       try {
-        fileBuf = readFileSync(fullPath);
+        fileBuf = readFileSync(cacheAbs);
       } catch {
-        res.writeHead(500).end('read error');
+        res.writeHead(500).end('read cache error');
         return;
       }
+      log.info({ sessionId: session_id, path: relPath, size: fileBuf.length, cache: true }, 'onlyoffice_download_served');
+    } else {
+      const runnerAddr = resolveSessionRunnerAddr(session);
+      if (runnerAddr) {
+        try {
+          fileBuf = await downloadFromRunner(runnerAddr,
+            `/session/${encodeURIComponent(session.session_id)}/file-download?path=${encodeURIComponent(relPath)}`);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          log.warn({ sessionId: session_id, path: relPath, error: msg }, 'onlyoffice_download_runner_failed');
+          res.writeHead(502).end('从 runner 读取文件失败');
+          return;
+        }
+      } else {
+        const workDir = join(cfg.sys.runtime_dir, 'tasks', sanitizeDirName(session.session_id));
+        const fullPath = join(workDir, relPath);
+
+        // 防止路径穿越
+        if (!fullPath.startsWith(workDir + '/') && fullPath !== workDir) {
+          res.writeHead(403).end('path traversal denied');
+          return;
+        }
+        if (!existsSync(fullPath) || lstatSync(fullPath).isDirectory()) {
+          res.writeHead(404).end('file not found');
+          return;
+        }
+
+        try {
+          fileBuf = readFileSync(fullPath);
+        } catch {
+          res.writeHead(500).end('read error');
+          return;
+        }
+      }
+      log.info({ sessionId: session_id, path: relPath, size: fileBuf.length, cache: false }, 'onlyoffice_download_served');
     }
 
     const contentType = contentTypeForExt(extOf(fileName));
@@ -148,8 +170,6 @@ export function startOnlyOfficeDownloadServer(cfg: Config, port: number): Return
       'Access-Control-Allow-Origin': '*',
     });
     res.end(fileBuf);
-
-    log.info({ sessionId: session_id, path: relPath, size: fileBuf.length }, 'onlyoffice_download_served');
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       log.warn({ error: msg }, 'onlyoffice_download_unexpected_error');
@@ -163,7 +183,9 @@ export function startOnlyOfficeDownloadServer(cfg: Config, port: number): Return
   });
 
   try {
-    server.listen(port, () => {
+    // 显式监听 0.0.0.0（IPv4）：Node 默认 listen(port) 会优先绑定 IPv6 ::，
+    // 而 DS 容器通过 llm_net 的 IPv4 地址访问，绑定 :: 会导致连接被拒。
+    server.listen(port, '0.0.0.0', () => {
       log.info({ port }, 'onlyoffice_download_server_started');
     });
   } catch (err) {

@@ -315,9 +315,9 @@ cmd_up() {
   # ONLYOFFICE 文档在线预览（可选，仅 control 需要）
   # DS_URL 是 dp-agt 反向代理访问 DS 的内部地址（容器名），非浏览器地址
   export ONLYOFFICE_DS_URL="${ONLYOFFICE_DS_URL:-http://onlyoffice-document-server:80}"
-  export ONLYOFFICE_INTERNAL_BASE_URL="${ONLYOFFICE_INTERNAL_BASE_URL:-http://dp-agt-control:20002}"
+  export ONLYOFFICE_INTERNAL_BASE_URL="${ONLYOFFICE_INTERNAL_BASE_URL:-http://dp-agt-control:22001}"
   export ONLYOFFICE_JWT_SECRET="${ONLYOFFICE_JWT_SECRET:-}"
-  export ONLYOFFICE_DOWNLOAD_PORT="${ONLYOFFICE_DOWNLOAD_PORT:-20002}"
+  export ONLYOFFICE_DOWNLOAD_PORT="${ONLYOFFICE_DOWNLOAD_PORT:-22001}"
 
   local host_ip
   host_ip=$(ip -4 addr show scope global | grep -oP '(?<=inet\s)\d+(\.\d+){3}' | head -1 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}' || echo "localhost")

@@ -3297,7 +3297,8 @@ const SESSION_PREVIEW_TEXT_EXTS = new Set([
 const SESSION_PREVIEW_IMAGE_EXTS = new Set(['png','jpg','jpeg','gif','webp','bmp','ico']);
 const SESSION_PREVIEW_WORD_EXTS = new Set(['docx','doc']);       // doc-util 转 PDF
 const SESSION_PREVIEW_PDF_EXTS = new Set(['pdf']);
-// ONLYOFFICE 可预览的扩展名（启用了 ONLYOFFICE 时才有预览按钮；docx/doc 不受影响）
+// ONLYOFFICE 可预览的扩展名（启用了 ONLYOFFICE 时才有预览按钮）。
+// doc/docx 也在此列：后端会按 magic number 判断真实格式，真实 doc 自动转 docx 再渲染。
 const SESSION_PREVIEW_ONLYOFFICE_EXTS = new Set(['docx','doc','odt','rtf','xlsx','xls','ods','csv','pptx','ppt','odp','ppsx']);
 
 // ONLYOFFICE 功能是否已启用（页面加载时从后端探测，默认 false）
@@ -3362,7 +3363,8 @@ async function previewSessionFile(relPath) {
     // 加载态：用中性文字占位，避免闪现深色源码框
     if (loadingEl) loadingEl.style.display = 'block';
     try {
-        // ONLYOFFICE 文档（docx/doc/xlsx/pptx 等）直接内嵌在线编辑器
+        // ONLYOFFICE 格式（含 doc/docx）：统一走 /onlyoffice-preview。
+        // 后端内部用 magic number 判断真实格式，真实 .doc 自动经 doc-util 转 docx 再渲染。
         if (isOnlyOfficeFileName(relPath)) {
             if (loadingEl) loadingEl.style.display = 'none';
             contentEl.style.display = 'none';
@@ -3373,6 +3375,7 @@ async function previewSessionFile(relPath) {
             }
             return;
         }
+
         const r = await fetch(API + '/sessions/' + encodeURIComponent(_sessionFilesSessionId) + '/file-content?path=' + encodeURIComponent(relPath));
         const j = await r.json();
         if (loadingEl) loadingEl.style.display = 'none';

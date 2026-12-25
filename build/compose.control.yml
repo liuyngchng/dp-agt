@@ -53,9 +53,9 @@ services:
       DATA_DIR: /app/data
       RUNNER_TOKEN: ${RUNNER_TOKEN:?RUNNER_TOKEN 必须设置，请先 export RUNNER_TOKEN=xxx}
       ONLYOFFICE_DS_URL: ${ONLYOFFICE_DS_URL:-http://onlyoffice-document-server:80}
-      ONLYOFFICE_INTERNAL_BASE_URL: ${ONLYOFFICE_INTERNAL_BASE_URL:-http://dp-agt-control:20002}
+      ONLYOFFICE_INTERNAL_BASE_URL: ${ONLYOFFICE_INTERNAL_BASE_URL:-http://dp-agt-control:22001}
       ONLYOFFICE_JWT_SECRET: ${ONLYOFFICE_JWT_SECRET:-}
-      ONLYOFFICE_DOWNLOAD_PORT: ${ONLYOFFICE_DOWNLOAD_PORT:-20002}
+      ONLYOFFICE_DOWNLOAD_PORT: ${ONLYOFFICE_DOWNLOAD_PORT:-22001}
     volumes:
       - ../data:/app/data
       # 增量发布：前端页面 / 后端编译产物从宿主机挂载，改文件无需重发整包镜像。
@@ -67,7 +67,6 @@ services:
       - ../prompts:/app/prompts
     ports:
       - "${HOST_PORT:-20001}:20001"
-      - "${ONLYOFFICE_DOWNLOAD_PORT:-20002}:20002"
     extra_hosts: *extra-hosts
     networks:
       - default

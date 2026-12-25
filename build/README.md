@@ -6,7 +6,13 @@
 
 ## 1. 架构与拓扑
 
-> 端口一览：`20001` = 控制面对外（`HOST_PORT`），`21001` = runner 默认端口（`RUNNER_PORT`；同机多 runner 才需要 `21002` 等不同端口）。
+> 端口一览：
+> | 端口 | 归属 | 协议 | 说明 |
+> |------|------|------|------|
+> | `20001` | control | HTTPS | 主服务（管理后台 · 对外 API · 反向代理） |
+> | `22001` | control | HTTP | ONLYOFFICE 内部下载服务（仅 llm_net 内部，不映射宿主机） |
+> | `21001` | runner | HTTPS | runner 监听端口（同机多 runner 才需 `21002` 等不同端口） |
+>
 > 外部服务端口由 `cfg.yml` 的 `llm.base_url` 与 `prompt_config` 表（注入为 `DP_*` 环境变量）决定，非固定值。
 
 ![集群拓扑](../doc/topology.svg)
@@ -277,9 +283,9 @@ curl -k https://<控制面IP>:20001/health
 | `LLM_NET_SUBNET` | 空（Docker 自动分配 172.x） | 两者 | `llm_net` 网桥子网，如 `11.234.0.0/16` |
 | `LLM_NET_GATEWAY` | 空 | 两者 | `llm_net` 网桥网关，配合 `LLM_NET_SUBNET` |
 | `ONLYOFFICE_DS_URL` | `http://onlyoffice-document-server:80` | 控制面 | DS 内部地址（反向代理目标，非浏览器地址） |
-| `ONLYOFFICE_INTERNAL_BASE_URL` | `http://dp-agt-control:20002` | 控制面 | DS 下载文件时访问本服务的内部地址 |
+| `ONLYOFFICE_INTERNAL_BASE_URL` | `http://dp-agt-control:22001` | 控制面 | DS 下载文件时访问本服务的内部地址 |
 | `ONLYOFFICE_JWT_SECRET` | 空 | 控制面 | 与 Document Server 的 JWT_SECRET 完全一致，为空则禁用 ONLYOFFICE |
-| `ONLYOFFICE_DOWNLOAD_PORT` | `20002` | 控制面 | 内部下载服务监听端口 |
+| `ONLYOFFICE_DOWNLOAD_PORT` | `22001` | 控制面 | 内部下载服务监听端口 |
 
 ---
 

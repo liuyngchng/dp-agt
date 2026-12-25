@@ -31,10 +31,10 @@ import { buildEnv, buildClaudeMd, sanitizeDirName } from '../services/sdk-runner
 import { listMemories, getMemory, saveMemory, deleteMemory, clearAllMemories, ensureMemoryDir } from '../services/memory-store.js';
 import { syncMemoryToRunners } from '../services/memory-sync.js';
 import { xmindToMarkdown } from '../services/xmind.js';
-import { previewKindForName, IMAGE_MIME, PREVIEW_MAX_BYTES, extOf } from '../services/file-preview.js';
+import { previewKindForName, IMAGE_MIME, PREVIEW_MAX_BYTES, extOf, detectWordRealFormat } from '../services/file-preview.js';
 import { validateExportRange, createExportJob } from '../services/task-export.js';
 import { syncInterfacesFromPrompts } from '../store.js';
-import { buildOnlyOfficeConfig, buildOnlyOfficeHtml, signOnlyOfficeJwt, signDownloadToken, getOnlyOfficeDownloadSecret, isOnlyOfficePreviewable } from '../services/onlyoffice-helper.js';
+import { buildOnlyOfficeConfig, buildOnlyOfficeHtml, signOnlyOfficeJwt, signDownloadToken, getOnlyOfficeDownloadSecret, isOnlyOfficePreviewable, sha256Hex, onlyOfficeCacheDir, onlyOfficeCacheRelPath } from '../services/onlyoffice-helper.js';
 import type { Config } from '../config.js';
 import type { Session, TaskLog } from '../types.js';
 
@@ -67,10 +67,11 @@ function buildRunnerProxyTarget(addr: string, path: string): { protocol: 'http:'
 
 /** 解密对外 API 认证 token（仅管理员回显用）。旧数据无密文时返回 null。 */
 
-/** 调 doc-util 将 docx/doc 文件转 PDF，返回 PDF 字节。
- *  docUtilUrl 即 doc.doc_util_url 配置值，如 https://doc-util:20002。 */
-async function convertToPdfViaDocUtil(fileBuf: Buffer, filename: string, docUtilUrl: string): Promise<Buffer> {
-  const target = new URL('/convert/pdf', docUtilUrl.replace(/\/+$/, ''));
+/** 调 doc-util 的通用 multipart 文件转换接口，返回二进制结果字节。
+ *  docUtilUrl 即 doc.doc_util_url 配置值，如 https://doc-util:20002。
+ *  convertPath 如 /convert/pdf 或 /convert/doc。 */
+async function convertViaDocUtil(fileBuf: Buffer, filename: string, docUtilUrl: string, convertPath: string, acceptType: string): Promise<Buffer> {
+  const target = new URL(convertPath, docUtilUrl.replace(/\/+$/, ''));
   const doReq = target.protocol === 'https:' ? httpsRequest : httpRequest;
 
   // 构造 multipart/form-data
@@ -92,7 +93,7 @@ async function convertToPdfViaDocUtil(fileBuf: Buffer, filename: string, docUtil
       headers: {
         'Content-Type': 'multipart/form-data; boundary=' + boundary,
         'Content-Length': String(body.length),
-        Accept: 'application/pdf',
+        Accept: acceptType,
       },
       timeout: 60000,
     }, (res) => {
@@ -836,7 +837,7 @@ export function createAdminRouter(cfg: Config): Router {
 
       // 转 PDF（doc-util 走 LibreOffice headless）
       try {
-        const pdfBuf = await convertToPdfViaDocUtil(fileBuf, base, docUtilUrl);
+        const pdfBuf = await convertViaDocUtil(fileBuf, base, docUtilUrl, '/convert/pdf', 'application/pdf');
         const dataUrl = `data:application/pdf;base64,${pdfBuf.toString('base64')}`;
         log.info({ engine: 'libreoffice', session_id: session.session_id, path: relPath, size: pdfBuf.length }, 'file_preview_engine');
         res.json({ code: 0, data: { path: relPath, size: pdfBuf.length, kind: 'pdf', mime: 'application/pdf', content: dataUrl } });
@@ -913,9 +914,60 @@ export function createAdminRouter(cfg: Config): Router {
     res.json({ code: 0, data: { enabled } });
   });
 
+  /** 探测 Word 文档真实格式（magic number）：返回 doc / docx / unknown。
+   *  只读前 8 字节，本机直读，远端经 runner file-download 拉取后取头。
+   *  供前端决定走 doc-util→PDF 还是 ONLYOFFICE。 */
+  router.get('/admin/sessions/:session_id/word-format', adminOnlyMiddleware, async (req: Request, res: Response) => {
+    try {
+      const { session_id } = req.params;
+      const relPath = req.query.path as string | undefined;
+      if (!relPath) {
+        res.status(400).json({ code: 1001, message: '缺少 path 参数' });
+        return;
+      }
+
+      const session = sessionsStore.get(session_id);
+      if (!session) {
+        res.status(404).json({ code: 1001, message: '会话不存在' });
+        return;
+      }
+
+      let head: Buffer;
+      const runnerAddr = resolveSessionRunnerAddr(session);
+      if (runnerAddr) {
+        const full = await downloadFromRunner(runnerAddr,
+          `/session/${encodeURIComponent(session.session_id)}/file-download?path=${encodeURIComponent(relPath)}`);
+        head = full.subarray(0, 8);
+      } else {
+        const workDir = sessionWorkDir(cfg, session.session_id);
+        const fullPath = join(workDir, relPath);
+        if (!fullPath.startsWith(workDir + sep) && fullPath !== workDir) {
+          res.status(403).json({ code: 1001, message: '路径非法' });
+          return;
+        }
+        if (!existsSync(fullPath) || lstatSync(fullPath).isDirectory()) {
+          res.status(404).json({ code: 1001, message: '文件不存在' });
+          return;
+        }
+        const fd = readFileSync(fullPath);
+        head = fd.subarray(0, 8);
+      }
+
+      const format = detectWordRealFormat(head);
+      const base = relPath.split('/').pop() || relPath;
+      const ext = extOf(base);
+      log.info({ engine: format === 'docx' ? 'onlyoffice' : 'libreoffice', session_id, path: relPath, display_ext: ext, magic_format: format }, 'word_real_format_detected');
+      res.json({ code: 0, data: { format } });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      log.warn({ error: msg, session_id: req.params.session_id, path: req.query.path }, 'word_format_detect_failed');
+      res.json({ code: 0, data: { format: 'unknown' } });
+    }
+  });
+
   /** 生成 ONLYOFFICE 在线预览页面（docx/doc/xlsx/pptx 等）。
-   *  仅在 ONLYOFFICE JWT 已配置且下载服务正常时可用；
-   *  docx/doc 等原有 doc-util 支持的类型应优先走 /file-content 回退。 */
+   *  真实 .doc（OLE2）先经 doc-util /convert/doc 转 docx 并缓存到控制面本地，
+   *  真实 .docx 直接用原始文件；其余 ONLYOFFICE 支持的格式直接渲染。 */
   router.get('/admin/sessions/:session_id/onlyoffice-preview', adminOnlyMiddleware, async (req: Request, res: Response) => {
     try {
     const { session_id } = req.params;
@@ -939,8 +991,7 @@ export function createAdminRouter(cfg: Config): Router {
     }
 
     // 读取配置
-    const dsUrl = (process.env.ONLYOFFICE_DS_URL || 'http://onlyoffice-document-server:80').replace(/\/+$/, '');
-    const internalBase = (process.env.ONLYOFFICE_INTERNAL_BASE_URL || 'http://dp-agt-control:20002').replace(/\/+$/, '');
+    const internalBase = (process.env.ONLYOFFICE_INTERNAL_BASE_URL || 'http://dp-agt-control:22001').replace(/\/+$/, '');
     const jwtSecret = process.env.ONLYOFFICE_JWT_SECRET || '';
 
     if (!jwtSecret) {
@@ -948,34 +999,98 @@ export function createAdminRouter(cfg: Config): Router {
       return;
     }
 
-    // 签发短期下载 token
-    const downloadToken = signDownloadToken({ session_id: session.session_id, path: relPath }, getOnlyOfficeDownloadSecret());
+    // 拉取原始文件字节（本机直读，远端经 runner file-download）
+    let fileBuf: Buffer;
+    const runnerAddr = resolveSessionRunnerAddr(session);
+    if (runnerAddr) {
+      fileBuf = await downloadFromRunner(runnerAddr,
+        `/session/${encodeURIComponent(session.session_id)}/file-download?path=${encodeURIComponent(relPath)}`);
+    } else {
+      const workDir = sessionWorkDir(cfg, session.session_id);
+      const fullPath = join(workDir, relPath);
+      if (!fullPath.startsWith(workDir + sep) && fullPath !== workDir) {
+        res.status(403).json({ code: 1001, message: '路径非法' });
+        return;
+      }
+      if (!existsSync(fullPath) || lstatSync(fullPath).isDirectory()) {
+        res.status(404).json({ code: 1001, message: '文件不存在' });
+        return;
+      }
+      fileBuf = readFileSync(fullPath);
+    }
+
+    // ── Word 文档：按真实格式（magic number）决定是否转 docx ──
+    let finalName = base;            // 最终交给 ONLYOFFICE 的文件名
+    let downloadRelPath = relPath;   // 下载服务器定位文件的相对路径
+    let cacheFile = false;           // 是否从 ONLYOFFICE 缓存目录读
+    let finalExt = ext;              // 最终交给 ONLYOFFICE 的格式（决定 fileType/documentType）
+
+    const wordReal = detectWordRealFormat(fileBuf.subarray(0, 8));
+    const isWord = ext === 'doc' || ext === 'docx';
+    if (isWord && wordReal === 'doc') {
+      // 真实老 .doc：调 doc-util /convert/doc 转 docx（doc-util 内部有内容哈希缓存）
+      const docUtilUrl = promptConfigStore.getPlain('doc.doc_util_url');
+      if (!docUtilUrl) {
+        res.status(400).json({ code: 1001, message: '未配置 doc.doc_util_url，无法转换 .doc 文档' });
+        return;
+      }
+      let docxBuf: Buffer;
+      try {
+        docxBuf = await convertViaDocUtil(fileBuf, base, docUtilUrl, '/convert/doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        log.warn({ error: msg, session_id: session.session_id, path: relPath }, 'doc_to_docx_convert_failed');
+        res.status(502).json({ code: 1001, message: 'doc 转 docx 失败: ' + msg });
+        return;
+      }
+
+      // 缓存到控制面本地 onlyoffice-cache/{sessionId}/{hash}.docx（覆盖写，doc-util 已保证内容缓存）
+      const cacheRoot = onlyOfficeCacheDir(cfg.sys.runtime_dir);
+      const cacheRel = onlyOfficeCacheRelPath(session.session_id, `${sha256Hex(docxBuf)}.docx`);
+      const cacheAbs = join(cacheRoot, cacheRel);
+      try {
+        mkdirSync(join(cacheAbs, '..'), { recursive: true });
+        writeFileSync(cacheAbs, docxBuf);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        log.warn({ error: msg, session_id: session.session_id }, 'onlyoffice_cache_write_failed');
+        res.status(500).json({ code: 1001, message: '缓存转换结果失败' });
+        return;
+      }
+
+      finalName = base.replace(/\.doc$/i, '') + '.docx';
+      downloadRelPath = cacheRel;
+      cacheFile = true;
+      finalExt = 'docx';
+      log.info({ session_id: session.session_id, path: relPath, output: cacheRel, size: docxBuf.length }, 'doc_to_docx_converted');
+    } else if (isWord && wordReal === 'docx') {
+      // 真实是 docx（无论扩展名是 .doc 还是 .docx）：直接用原始文件，但 fileType 必须按 docx 解析
+      finalExt = 'docx';
+      finalName = base.replace(/\.doc$/i, '') + '.docx';
+    }
+
+    // 签发短期下载 token（cache=true 时下载服务器从缓存目录读）
+    const downloadToken = signDownloadToken(
+      { session_id: session.session_id, path: downloadRelPath, cache: cacheFile },
+      getOnlyOfficeDownloadSecret(),
+    );
     const downloadUrl = `${internalBase}/onlyoffice-download?token=${encodeURIComponent(downloadToken)}`;
 
-    // 文档 key：session_id + 相对路径 + mtime 哈希
-    const workDir = sessionWorkDir(cfg, session.session_id);
-    const fullPath = join(workDir, relPath);
-    let fileKey = `${session.session_id}:${relPath}`;
-    try {
-      if (existsSync(fullPath) && !lstatSync(fullPath).isDirectory()) {
-        const st = lstatSync(fullPath);
-        fileKey += ':' + st.mtimeMs + ':' + st.size;
-      }
-    } catch { /* 远端文件无法获取 mtime，用默认 key */ }
-    const key = createHash('sha256').update(fileKey).digest('hex');
+    // 文档 key：内容哈希保证同内容缓存、变内容刷新
+    const key = sha256Hex(fileBuf);
 
-    // 构建 config 并签名
-    const config = buildOnlyOfficeConfig(downloadUrl, base, ext, key);
+    // 构建 config 并签名（finalExt 已在上面的 Word 分支中确定，其他格式保持原始 ext）
+    const config = buildOnlyOfficeConfig(downloadUrl, finalName, finalExt, key);
     const configToken = signOnlyOfficeJwt(config, jwtSecret);
     config.token = configToken;
 
     // 生成 HTML 页面。api.js 走同源代理路径 /admin/onlyoffice-proxy，浏览器不直连 DS。
-    const html = buildOnlyOfficeHtml({ proxyBase: '/admin/onlyoffice-proxy', config, title: base });
+    const html = buildOnlyOfficeHtml({ proxyBase: '/admin/onlyoffice-proxy', config, title: finalName });
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(html);
 
-    log.info({ engine: 'onlyoffice', session_id: session.session_id, path: relPath, ext }, 'file_preview_engine');
+    log.info({ engine: 'onlyoffice', session_id: session.session_id, path: relPath, ext, real_format: wordReal }, 'file_preview_engine');
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       log.warn({ error: msg, session_id: req.params.session_id, path: req.query.path }, 'onlyoffice_preview_failed');

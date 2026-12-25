@@ -8,7 +8,9 @@
  *
  * 仅依赖 Node 内建模块，不引入第三方 JWT 库。
  */
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { sanitizeDirName } from './sdk-runner.js';
 
 // ═══════════════════════════════════════════════════════════════
 // base64url 编解码
@@ -62,6 +64,8 @@ export interface DownloadTokenPayload {
   session_id: string;
   path: string;
   exp: number; // unix ms
+  /** 是否为控制面本地 ONLYOFFICE 缓存文件（doc→docx 转换产物），默认 false */
+  cache?: boolean;
 }
 
 /** 签发短期下载 token（默认 5 分钟有效）。格式：base64url(JSON) . base64url(HMAC-SHA256) */
@@ -89,6 +93,26 @@ export function verifyDownloadToken(token: string, secret: string): DownloadToke
   } catch {
     return null;
   }
+}
+
+/** 计算内容 SHA-256 哈希（十六进制），用于 ONLYOFFICE 缓存文件名 */
+export function sha256Hex(data: Buffer | string): string {
+  return createHash('sha256').update(data).digest('hex');
+}
+
+/** ONLYOFFICE 缓存根目录（控制面本地，存 doc→docx 转换产物，供 DS 拉取） */
+export function onlyOfficeCacheDir(runtimeDir: string): string {
+  return join(runtimeDir, 'onlyoffice-cache');
+}
+
+/** 某个 session 的 ONLYOFFICE 缓存子目录 */
+export function onlyOfficeSessionCacheDir(runtimeDir: string, sessionId: string): string {
+  return join(onlyOfficeCacheDir(runtimeDir), sanitizeDirName(sessionId));
+}
+
+/** 缓存文件的相对路径（相对 onlyoffice-cache 根目录），供 download token 定位 */
+export function onlyOfficeCacheRelPath(sessionId: string, filename: string): string {
+  return `${sanitizeDirName(sessionId)}/${filename}`;
 }
 
 // ═══════════════════════════════════════════════════════════════

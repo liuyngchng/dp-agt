@@ -101,7 +101,7 @@ log.info({ remoteRunners: runnerCount() }, 'dispatcher_ready');
 // 初始化 ONLYOFFICE 下载密钥 + 内部下载服务器（完全可选，失败不影响系统运行）
 try {
   initOnlyOfficeDownloadSecret();
-  const onlyofficeDownloadPort = parseInt(process.env.ONLYOFFICE_DOWNLOAD_PORT || '20002', 10);
+  const onlyofficeDownloadPort = parseInt(process.env.ONLYOFFICE_DOWNLOAD_PORT || '22001', 10);
   startOnlyOfficeDownloadServer(cfg, onlyofficeDownloadPort);
 } catch (err) {
   log.warn({ error: String(err) }, 'onlyoffice_download_server_init_failed_will_disable_feature');
