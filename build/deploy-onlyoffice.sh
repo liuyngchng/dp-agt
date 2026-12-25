@@ -175,13 +175,15 @@ docker run -dit \
 
 docker ps --filter "name=$CONTAINER" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
 
-# ── 修 ONLYOFFICE 9.x 的 sharp 缓存目录权限（已知 bug：.cache 不存在或 root 所有） ─
-echo "修复 .cache 目录权限..."
+# ── 修 ONLYOFFICE 9.x 的 sharp 缓存目录权限（已知 bug：.cache 是 root 所有） ─
+# 注意：容器内运行用户是 ds（不是 onlyoffice），chown 必须用 ds:ds。
+# 且需 chown 后 restart，docservice 在启动瞬间初始化 sharp，失败不会自动重试。
+echo "修复 .cache 目录权限（ds:ds）..."
 docker exec "$CONTAINER" bash -c \
-  'mkdir -p /var/www/onlyoffice/documentserver/.cache/pkg && chown -R onlyoffice:onlyoffice /var/www/onlyoffice/documentserver/.cache' \
+  'mkdir -p /var/www/onlyoffice/documentserver/.cache/pkg && chown -R ds:ds /var/www/onlyoffice/documentserver/.cache' \
   2>/dev/null || true
-# 上面的 chown 会改容器内 .cache 属主（可能包括 DS 内部的一些缓存），
-# 只影响这一个目录，不影响其他功能。
+echo "重启容器使 sharp 重新初始化..."
+docker restart "$CONTAINER" >/dev/null 2>&1 || true
 
 echo -e "\n\033[1;32m══════════════════════════════════════════════════════════════\033[0m"
 echo -e "\033[1;32m  Document Server 已启动                                  \033[0m"
