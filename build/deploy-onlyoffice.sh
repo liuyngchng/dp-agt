@@ -164,6 +164,7 @@ docker run -dit \
   --network="$NETWORK" \
   "${PORT_ARGS[@]}" \
   -e TZ=Asia/Shanghai \
+  -v /etc/localtime:/etc/localtime:ro \
   -e JWT_ENABLED=true \
   -e JWT_SECRET="$JWT_SECRET" \
   -e JWT_HEADER=Authorization \
