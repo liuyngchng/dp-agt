@@ -1758,6 +1758,15 @@ bindFileLabel('tarFileInput', 'tarFileName');
 bindFileLabel('csvFileInput', 'csvFileName');
 bindFileLabel('memoryFileInput', 'memoryFileName');
 
+// 探测 ONLYOFFICE 是否启用（后台静默，失败不影响主功能）
+(async function probeOnlyOffice() {
+    try {
+        const r = await fetch(API + '/onlyoffice-status');
+        const j = await r.json();
+        _onlyofficeEnabled = !!(j.data && j.data.enabled);
+    } catch (_) { _onlyofficeEnabled = false; }
+})();
+
 // ==== Utilities ====
 function escHtml(s) { if (!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
@@ -3278,7 +3287,7 @@ function fileIconForName(name) {
     return '<i class="fas fa-file" style="color:#90a4ae;flex-shrink:0;"></i>';
 }
 
-// 与后端 file-preview.ts 保持一致的可预览扩展名（图片 + 文本 + word 转 PDF + pdf）
+// 与后端 file-preview.ts 保持一致的可预览扩展名（图片 + 文本 + word 转 PDF + pdf + ONLYOFFICE）
 const SESSION_PREVIEW_TEXT_EXTS = new Set([
     'md','txt','json','yml','yaml','log','csv','tsv',
     'html','htm','xml','js','ts','jsx','tsx','css','scss','less',
@@ -3286,8 +3295,13 @@ const SESSION_PREVIEW_TEXT_EXTS = new Set([
     'toml','ini','env','conf','properties',
 ]);
 const SESSION_PREVIEW_IMAGE_EXTS = new Set(['png','jpg','jpeg','gif','webp','bmp','ico']);
-const SESSION_PREVIEW_WORD_EXTS = new Set(['docx','doc']);
+const SESSION_PREVIEW_WORD_EXTS = new Set(['docx','doc']);       // doc-util 转 PDF
 const SESSION_PREVIEW_PDF_EXTS = new Set(['pdf']);
+// ONLYOFFICE 可预览的扩展名（启用了 ONLYOFFICE 时才有预览按钮；docx/doc 不受影响）
+const SESSION_PREVIEW_ONLYOFFICE_EXTS = new Set(['docx','doc','odt','rtf','xlsx','xls','ods','csv','pptx','ppt','odp','ppsx']);
+
+// ONLYOFFICE 功能是否已启用（页面加载时从后端探测，默认 false）
+let _onlyofficeEnabled = false;
 
 function isPreviewableFileName(name) {
     const idx = name.lastIndexOf('.');
@@ -3296,7 +3310,16 @@ function isPreviewableFileName(name) {
     return SESSION_PREVIEW_IMAGE_EXTS.has(ext)
         || SESSION_PREVIEW_TEXT_EXTS.has(ext)
         || SESSION_PREVIEW_WORD_EXTS.has(ext)
-        || SESSION_PREVIEW_PDF_EXTS.has(ext);
+        || SESSION_PREVIEW_PDF_EXTS.has(ext)
+        || (_onlyofficeEnabled && SESSION_PREVIEW_ONLYOFFICE_EXTS.has(ext));
+}
+
+function isOnlyOfficeFileName(name) {
+    if (!_onlyofficeEnabled) return false;
+    const idx = name.lastIndexOf('.');
+    if (idx < 0 || idx === name.length - 1) return false;
+    const ext = name.slice(idx + 1).toLowerCase();
+    return SESSION_PREVIEW_ONLYOFFICE_EXTS.has(ext);
 }
 
 function formatFileSize(bytes) {
@@ -3321,23 +3344,35 @@ async function previewSessionFile(relPath) {
     const layoutEl = document.getElementById('sessionFilePreviewMdLayout');
     const imageEl = document.getElementById('sessionFilePreviewImage');
     const pdfEl = document.getElementById('sessionFilePreviewPdf');
+    const onlyofficeEl = document.getElementById('sessionFilePreviewOnlyOffice');
     const loadingEl = document.getElementById('sessionFilePreviewLoading');
     const modeBtn = document.getElementById('sessionFilePreviewModeBtn');
-    const closeBtn = document.getElementById('sessionFilePreviewCloseBtn');
     const modalLg = document.querySelector('#sessionFilePreviewModal .modal-lg');
-    // 复位弹窗宽度与关闭按钮对齐（图片预览时收窄 + 右对齐关闭按钮）
+    // 复位弹窗宽度（图片预览时收窄）。按钮位置已由外层 span 的 margin-left:auto 固定，无需再处理。
     if (modalLg) modalLg.classList.remove('narrow');
-    if (closeBtn) closeBtn.style.marginLeft = '';
     contentEl.style.display = 'none';
     if (layoutEl) layoutEl.style.display = 'none';
     renderEl.style.display = 'none';
     if (imageEl) imageEl.style.display = 'none';
     if (pdfEl) pdfEl.style.display = 'none';
     if (pdfEl) pdfEl.src = 'about:blank';
+    if (onlyofficeEl) onlyofficeEl.style.display = 'none';
+    if (onlyofficeEl) onlyofficeEl.src = 'about:blank';
     if (modeBtn) modeBtn.style.display = 'none';
     // 加载态：用中性文字占位，避免闪现深色源码框
     if (loadingEl) loadingEl.style.display = 'block';
     try {
+        // ONLYOFFICE 文档（docx/doc/xlsx/pptx 等）直接内嵌在线编辑器
+        if (isOnlyOfficeFileName(relPath)) {
+            if (loadingEl) loadingEl.style.display = 'none';
+            contentEl.style.display = 'none';
+            if (modeBtn) modeBtn.style.display = 'none';
+            if (onlyofficeEl) {
+                onlyofficeEl.src = API + '/sessions/' + encodeURIComponent(_sessionFilesSessionId) + '/onlyoffice-preview?path=' + encodeURIComponent(relPath);
+                onlyofficeEl.style.display = 'block';
+            }
+            return;
+        }
         const r = await fetch(API + '/sessions/' + encodeURIComponent(_sessionFilesSessionId) + '/file-content?path=' + encodeURIComponent(relPath));
         const j = await r.json();
         if (loadingEl) loadingEl.style.display = 'none';
@@ -3348,7 +3383,6 @@ async function previewSessionFile(relPath) {
                 contentEl.style.display = 'none';
                 if (modeBtn) modeBtn.style.display = 'none';
                 if (modalLg) modalLg.classList.add('narrow');
-                if (closeBtn) closeBtn.style.marginLeft = 'auto';
                 if (imageEl) {
                     imageEl.innerHTML = '<img src="' + escHtml(j.data.content || '') + '" alt="' + escHtml(relPath) + '" style="max-width:100%;max-height:none;background:repeating-conic-gradient(#f0f0f0 0 25%, #fff 0 50%) 0 0/20px 20px;border-radius:6px;">';
                     imageEl.style.display = 'block';
@@ -3357,7 +3391,6 @@ async function previewSessionFile(relPath) {
                 // PDF：用 iframe 内嵌浏览器 PDF 查看器
                 contentEl.style.display = 'none';
                 if (modeBtn) modeBtn.style.display = 'none';
-                if (closeBtn) closeBtn.style.marginLeft = 'auto';
                 if (pdfEl) {
                     pdfEl.src = j.data.content || '';
                     pdfEl.style.display = 'block';

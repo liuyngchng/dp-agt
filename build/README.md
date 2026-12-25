@@ -276,6 +276,10 @@ curl -k https://<控制面IP>:20001/health
 | `RUNNER_USE_HTTPS` | `1` | runner | `0` 退化为 HTTP |
 | `LLM_NET_SUBNET` | 空（Docker 自动分配 172.x） | 两者 | `llm_net` 网桥子网，如 `11.234.0.0/16` |
 | `LLM_NET_GATEWAY` | 空 | 两者 | `llm_net` 网桥网关，配合 `LLM_NET_SUBNET` |
+| `ONLYOFFICE_DS_URL` | `http://localhost:21005` | 控制面 | ONLYOFFICE Document Server 浏览器访问地址 |
+| `ONLYOFFICE_INTERNAL_BASE_URL` | `http://dp-agt-control:20002` | 控制面 | ONLYOFFICE Document Server 下载文件时访问本服务的地址 |
+| `ONLYOFFICE_JWT_SECRET` | 空 | 控制面 | 与 Document Server 的 JWT_SECRET 完全一致 |
+| `ONLYOFFICE_DOWNLOAD_PORT` | `20002` | 控制面 | 内部下载服务监听端口（供 DS 拉取文件） |
 
 ---
 

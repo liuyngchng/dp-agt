@@ -177,7 +177,7 @@ RUN chmod 644 /app/deploy/certs/cert.pem /app/deploy/certs/key.pem
 
 # ---- Runtime ----
 WORKDIR /app
-EXPOSE 20001
+EXPOSE 20001 20002
 
 ENV DATA_DIR=/app/data
 

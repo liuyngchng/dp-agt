@@ -312,6 +312,11 @@ cmd_up() {
   # runner 容器名默认取部署目录名（同机多 runner 时各自独立），
   # 控制面通过 llm_net 内置 DNS 用容器名访问，如 https://dp-agt-runner1:21001
   export RUNNER_CONTAINER_NAME="${RUNNER_CONTAINER_NAME:-$COMPOSE_PROJECT_NAME}"
+  # ONLYOFFICE 文档在线预览（可选，仅 control 需要）
+  export ONLYOFFICE_DS_URL="${ONLYOFFICE_DS_URL:-http://localhost:21005}"
+  export ONLYOFFICE_INTERNAL_BASE_URL="${ONLYOFFICE_INTERNAL_BASE_URL:-http://dp-agt-control:20002}"
+  export ONLYOFFICE_JWT_SECRET="${ONLYOFFICE_JWT_SECRET:-}"
+  export ONLYOFFICE_DOWNLOAD_PORT="${ONLYOFFICE_DOWNLOAD_PORT:-20002}"
 
   local host_ip
   host_ip=$(ip -4 addr show scope global | grep -oP '(?<=inet\s)\d+(\.\d+){3}' | head -1 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}' || echo "localhost")

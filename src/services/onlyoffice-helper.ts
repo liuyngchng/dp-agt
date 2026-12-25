@@ -1,0 +1,217 @@
+/**
+ * ONLYOFFICE 在线预览辅助模块
+ *
+ * 提供：
+ *   1. ONLYOFFICE config 对象构建 + HS256 JWT 签名
+ *   2. 编辑器 HTML 页面生成
+ *   3. 短期下载 token 的签发与校验（供 Document Server 下载工作目录文件）
+ *
+ * 仅依赖 Node 内建模块，不引入第三方 JWT 库。
+ */
+import { createHmac, randomBytes } from 'node:crypto';
+
+// ═══════════════════════════════════════════════════════════════
+// base64url 编解码
+// ═══════════════════════════════════════════════════════════════
+
+function b64url(buf: Buffer): string {
+  return buf.toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+function b64urlDecode(s: string): Buffer {
+  s = s.replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  return Buffer.from(s, 'base64');
+}
+
+// ═══════════════════════════════════════════════════════════════
+// HS256 JWT（用于 ONLYOFFICE config 签名）
+// ═══════════════════════════════════════════════════════════════
+
+/**
+ * 对 payload 做 HS256 JWT 签名，返回三段式 token 字符串。
+ * ONLYOFFICE 要求 payload 就是完整的 config 对象（含 document / editorConfig 等键）。
+ */
+export function signOnlyOfficeJwt(payload: unknown, secret: string): string {
+  const header = b64url(Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));
+  const claims = b64url(Buffer.from(JSON.stringify(payload)));
+  const unsigned = `${header}.${claims}`;
+  const sig = b64url(createHmac('sha256', secret).update(unsigned).digest());
+  return `${unsigned}.${sig}`;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// 短期下载 token（供 ONLYOFFICE DS 容器下载工作目录文件）
+// ═══════════════════════════════════════════════════════════════
+
+/** 内存中的 OnlyOffice 下载密钥（进程重启后轮换，旧 token 即时失效） */
+let downloadSecret = '';
+
+/** 初始化下载密钥（进程启动时调用一次） */
+export function initOnlyOfficeDownloadSecret(): string {
+  downloadSecret = randomBytes(32).toString('hex');
+  return downloadSecret;
+}
+
+/** 获取当前下载密钥 */
+export function getOnlyOfficeDownloadSecret(): string {
+  return downloadSecret;
+}
+
+export interface DownloadTokenPayload {
+  session_id: string;
+  path: string;
+  exp: number; // unix ms
+}
+
+/** 签发短期下载 token（默认 5 分钟有效）。格式：base64url(JSON) . base64url(HMAC-SHA256) */
+export function signDownloadToken(payload: Omit<DownloadTokenPayload, 'exp'>, secret: string, ttlMs = 5 * 60 * 1000): string {
+  const p: DownloadTokenPayload = { ...payload, exp: Date.now() + ttlMs };
+  const body = b64url(Buffer.from(JSON.stringify(p)));
+  const sig = b64url(createHmac('sha256', secret).update(body).digest());
+  return `${body}.${sig}`;
+}
+
+/** 校验下载 token，成功返回 payload，失败返回 null */
+export function verifyDownloadToken(token: string, secret: string): DownloadTokenPayload | null {
+  const dotIdx = token.lastIndexOf('.');
+  if (dotIdx < 0) return null;
+  const body = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+  const expectedSig = b64url(createHmac('sha256', secret).update(body).digest());
+  if (sig !== expectedSig) return null;
+
+  try {
+    const p = JSON.parse(b64urlDecode(body).toString('utf8')) as DownloadTokenPayload;
+    if (typeof p.session_id !== 'string' || typeof p.path !== 'string' || typeof p.exp !== 'number') return null;
+    if (Date.now() > p.exp) return null;
+    return p;
+  } catch {
+    return null;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ONLYOFFICE 格式探测 + config 构建
+// ═══════════════════════════════════════════════════════════════
+
+const ONLYOFFICE_EXTS = new Set([
+  'docx', 'doc', 'odt', 'rtf', 'txt', 'html', 'htm', 'epub',
+  'xlsx', 'xls', 'ods', 'csv',
+  'pptx', 'ppt', 'odp', 'ppsx',
+]);
+
+/** 判断文件是否可用 ONLYOFFICE 在线预览 */
+export function isOnlyOfficePreviewable(ext: string): boolean {
+  return ONLYOFFICE_EXTS.has(ext.toLowerCase());
+}
+
+/** 根据扩展名返回 ONLYOFFICE documentType 和 fileType */
+function detectFormat(ext: string): { docType: string; fileType: string } {
+  switch (ext) {
+    case 'docx': return { docType: 'word', fileType: 'docx' };
+    case 'doc':  return { docType: 'word', fileType: 'doc' };
+    case 'odt':  return { docType: 'word', fileType: 'odt' };
+    case 'rtf':  return { docType: 'word', fileType: 'rtf' };
+    case 'txt':  return { docType: 'word', fileType: 'txt' };
+    case 'html': case 'htm': return { docType: 'word', fileType: 'html' };
+    case 'epub': return { docType: 'word', fileType: 'epub' };
+    case 'pdf':  return { docType: 'word', fileType: 'pdf' };
+    case 'xlsx': return { docType: 'cell', fileType: 'xlsx' };
+    case 'xls':  return { docType: 'cell', fileType: 'xls' };
+    case 'ods':  return { docType: 'cell', fileType: 'ods' };
+    case 'csv':  return { docType: 'cell', fileType: 'csv' };
+    case 'pptx': return { docType: 'slide', fileType: 'pptx' };
+    case 'ppt':  return { docType: 'slide', fileType: 'ppt' };
+    case 'odp':  return { docType: 'slide', fileType: 'odp' };
+    case 'ppsx': return { docType: 'slide', fileType: 'ppsx' };
+    default:     return { docType: 'word', fileType: ext };
+  }
+}
+
+/**
+ * 构建 ONLYOFFICE editor config 对象（不含 token）。
+ * @param downloadUrl Document Server 下载文件的地址（内部地址）
+ * @param title 文件名
+ * @param ext 扩展名（无点、小写）
+ * @param key 文档唯一 key（相同 key 会命中 DS 缓存，用「文件路径 hash + mtime」保证更新后刷新）
+ */
+export function buildOnlyOfficeConfig(downloadUrl: string, title: string, ext: string, key: string): Record<string, unknown> {
+  const { docType, fileType } = detectFormat(ext);
+  return {
+    document: {
+      fileType,
+      key,
+      title,
+      url: downloadUrl,
+      permissions: {
+        comment: false,
+        download: true,
+        edit: false,
+        print: true,
+        review: false,
+      },
+    },
+    documentType: docType,
+    editorConfig: {
+      mode: 'view',
+      lang: 'zh-CN',
+    },
+    height: '100%',
+    width: '100%',
+    type: 'desktop',
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════
+// 编辑器 HTML 页面
+// ═══════════════════════════════════════════════════════════════
+
+export interface OnlyOfficeHtmlInput {
+  /** Document Server 地址（浏览器访问），如 http://192.168.1.10:21005 */
+  dsUrl: string;
+  /** 已签名的完整 config 对象（含 token 字段） */
+  config: Record<string, unknown>;
+  /** 文档标题（仅用于 <title>） */
+  title: string;
+}
+
+/** 生成 ONLYOFFICE 编辑器 HTML 页面（view 模式） */
+export function buildOnlyOfficeHtml(input: OnlyOfficeHtmlInput): string {
+  const apiJs = `${input.dsUrl.replace(/\/+$/, '')}/web-apps/apps/api/documents/api.js`;
+  const configJson = JSON.stringify(input.config);
+
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(input.title)} — 在线预览</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%;overflow:hidden;background:#f5f5f5}
+  #placeholder{width:100%;height:100%}
+  #fallback{display:none;padding:48px 24px;text-align:center;color:#999;font-family:sans-serif}
+</style>
+</head>
+<body>
+<div id="placeholder"></div>
+<div id="fallback">无法加载 ONLYOFFICE 编辑器。请检查 Document Server 是否已启动（<code>${escapeHtml(input.dsUrl)}/welcome</code>）。</div>
+<script src="${apiJs}"></script>
+<script>
+(function(){
+  if (typeof DocsAPI === "undefined") {
+    document.getElementById("placeholder").style.display = "none";
+    document.getElementById("fallback").style.display = "block";
+    return;
+  }
+  new DocsAPI.DocEditor("placeholder", ${configJson});
+})();
+</script>
+</body>
+</html>`;
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}

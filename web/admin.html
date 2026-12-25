@@ -387,8 +387,10 @@
                     <div class="modal-lg" style="display:flex;flex-direction:column;">
                         <h3 style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
                             <span id="sessionFilePreviewTitle"><i class="fas fa-file-alt"></i> 文件预览</span>
-                            <button type="button" id="sessionFilePreviewModeBtn" class="cfg-btn cfg-btn-reset" style="margin-left:auto;"><i class="fas fa-code"></i> 源码</button>
-                            <button type="button" id="sessionFilePreviewCloseBtn" class="cfg-btn cfg-btn-reset" onclick="closeSessionFilePreview()"><i class="fas fa-times"></i> 关闭</button>
+                            <span id="sessionFilePreviewBtns" style="margin-left:auto;display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                                <button type="button" id="sessionFilePreviewModeBtn" class="cfg-btn cfg-btn-reset"><i class="fas fa-code"></i> 源码</button>
+                                <button type="button" id="sessionFilePreviewCloseBtn" class="cfg-btn cfg-btn-reset" onclick="closeSessionFilePreview()"><i class="fas fa-times"></i> 关闭</button>
+                            </span>
                         </h3>
                         <pre id="sessionFilePreviewContent" style="flex:1;min-height:0;overflow:auto;margin-top:16px;padding:14px;background:#2d2d2d;color:#f8f8f2;border-radius:8px;font-size:0.82rem;font-family:'SF Mono','Consolas',monospace;white-space:pre-wrap;word-break:break-all;display:none;"></pre>
                         <div id="sessionFilePreviewMdLayout" style="flex:1;min-height:0;margin-top:16px;display:none;">
@@ -397,6 +399,7 @@
                         </div>
                         <div id="sessionFilePreviewImage" style="flex:1;min-height:0;overflow:auto;margin-top:16px;text-align:center;display:none;"></div>
                         <iframe id="sessionFilePreviewPdf" style="flex:1;min-height:0;margin-top:16px;border:1px solid #ddd;border-radius:8px;background:#fff;width:100%;display:none;"></iframe>
+                        <iframe id="sessionFilePreviewOnlyOffice" style="flex:1;min-height:0;margin-top:16px;border:none;border-radius:8px;background:#fff;width:100%;display:none;"></iframe>
                         <div id="sessionFilePreviewLoading" style="flex:1;min-height:0;margin-top:16px;text-align:center;color:#999;padding:24px;display:none;">加载中...</div>
                     </div>
                 </div>

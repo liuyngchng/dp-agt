@@ -18,6 +18,8 @@ import { createTasksRouter } from './routes/tasks.js';
 import { createAdminRouter } from './routes/admin.js';
 import { createAuthRouter, authWebMiddleware, apiTokenMiddleware } from './routes/auth.js';
 import { rescanPromptsDir } from './services/prompt-engine.js';
+import { initOnlyOfficeDownloadSecret } from './services/onlyoffice-helper.js';
+import { startOnlyOfficeDownloadServer } from './services/onlyoffice-download.js';
 
 const log = getLogger();
 
@@ -95,6 +97,15 @@ log.info({ count: promptFiles.length, paths: promptFiles.map(pf => pf.path) }, '
 // 初始化 runner 调度器（无远端 runner 配置时退化为本进程执行）
 initDispatcher(cfg);
 log.info({ remoteRunners: runnerCount() }, 'dispatcher_ready');
+
+// 初始化 ONLYOFFICE 下载密钥 + 内部下载服务器（完全可选，失败不影响系统运行）
+try {
+  initOnlyOfficeDownloadSecret();
+  const onlyofficeDownloadPort = parseInt(process.env.ONLYOFFICE_DOWNLOAD_PORT || '20002', 10);
+  startOnlyOfficeDownloadServer(cfg, onlyofficeDownloadPort);
+} catch (err) {
+  log.warn({ error: String(err) }, 'onlyoffice_download_server_init_failed_will_disable_feature');
+}
 
 // 初始化任务队列
 initTaskQueue(cfg);

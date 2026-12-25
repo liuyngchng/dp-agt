@@ -33,7 +33,9 @@ import { syncMemoryToRunners } from '../services/memory-sync.js';
 import { xmindToMarkdown } from '../services/xmind.js';
 import { previewKindForName, IMAGE_MIME, PREVIEW_MAX_BYTES, extOf } from '../services/file-preview.js';
 import { validateExportRange, createExportJob } from '../services/task-export.js';
-import { syncInterfacesFromPrompts } from '../store.js';import type { Config } from '../config.js';
+import { syncInterfacesFromPrompts } from '../store.js';
+import { buildOnlyOfficeConfig, buildOnlyOfficeHtml, signOnlyOfficeJwt, signDownloadToken, getOnlyOfficeDownloadSecret, isOnlyOfficePreviewable } from '../services/onlyoffice-helper.js';
+import type { Config } from '../config.js';
 import type { Session, TaskLog } from '../types.js';
 
 const log = getLogger();
@@ -813,6 +815,76 @@ export function createAdminRouter(cfg: Config): Router {
       // 可能是二进制文件
       res.status(415).json({ code: 1001, message: '无法读取为文本文件' });
     }
+  });
+
+  /** 返回 ONLYOFFICE 功能是否已启用（供前端判断 docx/xlsx/pptx 预览策略） */
+  router.get('/admin/onlyoffice-status', adminOnlyMiddleware, (_req: Request, res: Response) => {
+    const jwtSecret = process.env.ONLYOFFICE_JWT_SECRET || '';
+    const dsUrl = (process.env.ONLYOFFICE_DS_URL || 'http://localhost:21005').replace(/\/+$/, '');
+    const enabled = !!jwtSecret;
+    res.json({ code: 0, data: { enabled, dsUrl } });
+  });
+
+  /** 生成 ONLYOFFICE 在线预览页面（docx/doc/xlsx/pptx 等）。
+   *  仅在 ONLYOFFICE JWT 已配置且下载服务正常时可用；
+   *  docx/doc 等原有 doc-util 支持的类型应优先走 /file-content 回退。 */
+  router.get('/admin/sessions/:session_id/onlyoffice-preview', adminOnlyMiddleware, async (req: Request, res: Response) => {
+    const { session_id } = req.params;
+    const relPath = req.query.path as string | undefined;
+    if (!relPath) {
+      res.status(400).json({ code: 1001, message: '缺少 path 参数' });
+      return;
+    }
+
+    const session = sessionsStore.get(session_id);
+    if (!session) {
+      res.status(404).json({ code: 1001, message: '会话不存在' });
+      return;
+    }
+
+    const base = relPath.split('/').pop() || relPath;
+    const ext = extOf(base);
+    if (!isOnlyOfficePreviewable(ext)) {
+      res.status(415).json({ code: 1001, message: '该文件类型不支持 ONLYOFFICE 在线预览' });
+      return;
+    }
+
+    // 读取配置
+    const dsUrl = (process.env.ONLYOFFICE_DS_URL || 'http://localhost:21005').replace(/\/+$/, '');
+    const internalBase = (process.env.ONLYOFFICE_INTERNAL_BASE_URL || 'http://localhost:20002').replace(/\/+$/, '');
+    const jwtSecret = process.env.ONLYOFFICE_JWT_SECRET || '';
+
+    if (!jwtSecret) {
+      res.status(400).json({ code: 1001, message: '未配置 ONLYOFFICE_JWT_SECRET' });
+      return;
+    }
+
+    // 签发短期下载 token
+    const downloadToken = signDownloadToken({ session_id: session.session_id, path: relPath }, getOnlyOfficeDownloadSecret());
+    const downloadUrl = `${internalBase}/onlyoffice-download?token=${encodeURIComponent(downloadToken)}`;
+
+    // 文档 key：session_id + 相对路径 + mtime 哈希
+    const workDir = sessionWorkDir(cfg, session.session_id);
+    const fullPath = join(workDir, relPath);
+    let fileKey = `${session.session_id}:${relPath}`;
+    try {
+      if (existsSync(fullPath) && !lstatSync(fullPath).isDirectory()) {
+        const st = lstatSync(fullPath);
+        fileKey += ':' + st.mtimeMs + ':' + st.size;
+      }
+    } catch { /* 远端文件无法获取 mtime，用默认 key */ }
+    const key = createHash('sha256').update(fileKey).digest('hex');
+
+    // 构建 config 并签名
+    const config = buildOnlyOfficeConfig(downloadUrl, base, ext, key);
+    const configToken = signOnlyOfficeJwt(config, jwtSecret);
+    config.token = configToken;
+
+    // 生成 HTML 页面
+    const html = buildOnlyOfficeHtml({ dsUrl, config, title: base });
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(html);
   });
 
   /** 下载工作目录下的任意文件 */
