@@ -180,9 +180,20 @@ function proxyOnlyOffice(targetBase: string, req: Request, res: Response): void 
 
   const doReq = targetUrl.protocol === 'https:' ? httpsRequest : httpRequest;
   const headers: Record<string, string> = {};
-  // 仅透传安全头，避免把 Host / cookie 等带给上游
+
+  // 关键：把浏览器的原始 Host（如 10.31.194.64:20001）作为 Host 头传给 DS，
+  // DS 会基于这个 Host 生成 cache/files/ 等回传 URL。
+  // 不设的话 Node 会用容器名 onlyoffice-document-server，浏览器无法解析。
+  const browserHost = req.headers['host'] || '';
+  if (browserHost) headers['Host'] = String(browserHost);
+
+  const browserProto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
+  headers['X-Forwarded-Host'] = String(browserHost);
+  headers['X-Forwarded-Proto'] = String(browserProto);
+
+  // 仅透传安全头，避免把原始 Host / cookie 等带给上游
   for (const [k, v] of Object.entries(req.headers)) {
-    if (k === 'host' || k === 'connection' || k === 'content-length') continue;
+    if (k === 'host' || k === 'connection' || k === 'content-length' || k === 'x-forwarded-host' || k === 'x-forwarded-proto') continue;
     if (typeof v === 'string') headers[k] = v;
   }
 
