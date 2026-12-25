@@ -838,6 +838,7 @@ export function createAdminRouter(cfg: Config): Router {
       try {
         const pdfBuf = await convertToPdfViaDocUtil(fileBuf, base, docUtilUrl);
         const dataUrl = `data:application/pdf;base64,${pdfBuf.toString('base64')}`;
+        log.info({ engine: 'libreoffice', session_id: session.session_id, path: relPath, size: pdfBuf.length }, 'file_preview_engine');
         res.json({ code: 0, data: { path: relPath, size: pdfBuf.length, kind: 'pdf', mime: 'application/pdf', content: dataUrl } });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -973,6 +974,8 @@ export function createAdminRouter(cfg: Config): Router {
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(html);
+
+    log.info({ engine: 'onlyoffice', session_id: session.session_id, path: relPath, ext }, 'file_preview_engine');
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       log.warn({ error: msg, session_id: req.params.session_id, path: req.query.path }, 'onlyoffice_preview_failed');
