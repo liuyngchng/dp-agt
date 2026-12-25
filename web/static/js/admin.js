@@ -3298,8 +3298,8 @@ const SESSION_PREVIEW_IMAGE_EXTS = new Set(['png','jpg','jpeg','gif','webp','bmp
 const SESSION_PREVIEW_WORD_EXTS = new Set(['docx','doc']);       // doc-util 转 PDF
 const SESSION_PREVIEW_PDF_EXTS = new Set(['pdf']);
 // ONLYOFFICE 可预览的扩展名（启用了 ONLYOFFICE 时才有预览按钮）。
-// doc/docx 也在此列：后端会按 magic number 判断真实格式，真实 doc 自动转 docx 再渲染。
-const SESSION_PREVIEW_ONLYOFFICE_EXTS = new Set(['docx','doc','odt','rtf','xlsx','xls','ods','csv','pptx','ppt','odp','ppsx']);
+// doc/docx 已切回 doc-util 转 PDF 预览，暂不交给 ONLYOFFICE（保留注释，需要时恢复）。
+const SESSION_PREVIEW_ONLYOFFICE_EXTS = new Set([/* 'docx','doc', */'odt','rtf','xlsx','xls','ods','csv','pptx','ppt','odp','ppsx']);
 
 // ONLYOFFICE 功能是否已启用（页面加载时从后端探测，默认 false）
 let _onlyofficeEnabled = false;
