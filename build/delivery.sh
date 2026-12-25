@@ -96,6 +96,7 @@ build_deploy_config_pkg() {
     -C "$PROJECT_ROOT" \
     build/deploy.sh \
     build/deploy-host.sh \
+    build/deploy-onlyoffice.sh \
     build/compose.control.yml \
     build/compose.runner.yml \
     build/DEPLOY.md \

@@ -99,7 +99,17 @@ if [[ -z "$JWT_SECRET" ]]; then
 fi
 echo ""
 echo "JWT_SECRET=${JWT_SECRET}"
-echo "⚠  启动 dp-agt 控制面时必须设置: ONLYOFFICE_JWT_SECRET=${JWT_SECRET}"
+
+# ── 自动写入 data/.runner-env（仅追加 key，不覆盖已有值） ─────────
+RUNNER_ENV="$SCRIPT_DIR/data/.runner-env"
+if [ -f "$RUNNER_ENV" ] && grep -q '^ONLYOFFICE_JWT_SECRET=' "$RUNNER_ENV" 2>/dev/null; then
+  echo "data/.runner-env 已有 ONLYOFFICE_JWT_SECRET，跳过写入"
+else
+  mkdir -p "$SCRIPT_DIR/data"
+  printf 'ONLYOFFICE_JWT_SECRET=%s\n' "$JWT_SECRET" >> "$RUNNER_ENV"
+  chmod 600 "$RUNNER_ENV" 2>/dev/null || true
+  echo "已写入 data/.runner-env（后续 control 重启自动加载）"
+fi
 echo ""
 
 # ── gateway 依赖 subnet ─────────────────────────────────────────
