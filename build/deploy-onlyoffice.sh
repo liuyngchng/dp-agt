@@ -175,6 +175,14 @@ docker run -dit \
 
 docker ps --filter "name=$CONTAINER" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
 
+# ── 修 ONLYOFFICE 9.x 的 sharp 缓存目录权限（已知 bug：.cache 不存在或 root 所有） ─
+echo "修复 .cache 目录权限..."
+docker exec "$CONTAINER" bash -c \
+  'mkdir -p /var/www/onlyoffice/documentserver/.cache/pkg && chown -R onlyoffice:onlyoffice /var/www/onlyoffice/documentserver/.cache' \
+  2>/dev/null || true
+# 上面的 chown 会改容器内 .cache 属主（可能包括 DS 内部的一些缓存），
+# 只影响这一个目录，不影响其他功能。
+
 echo -e "\n\033[1;32m══════════════════════════════════════════════════════════════\033[0m"
 echo -e "\033[1;32m  Document Server 已启动                                  \033[0m"
 echo -e "\033[1;32m  llm_net 网桥内地址：http://${CONTAINER}:80              \033[0m"
