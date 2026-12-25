@@ -168,17 +168,20 @@ export function buildOnlyOfficeConfig(downloadUrl: string, title: string, ext: s
 // ═══════════════════════════════════════════════════════════════
 
 export interface OnlyOfficeHtmlInput {
-  /** Document Server 地址（浏览器访问），如 http://192.168.1.10:21005 */
-  dsUrl: string;
+  /** 代理路径前缀（浏览器同源访问），如 /admin/onlyoffice-proxy。api.js 会据此自动推断 DS 资源地址。 */
+  proxyBase: string;
   /** 已签名的完整 config 对象（含 token 字段） */
   config: Record<string, unknown>;
   /** 文档标题（仅用于 <title>） */
   title: string;
 }
 
-/** 生成 ONLYOFFICE 编辑器 HTML 页面（view 模式） */
+/** 生成 ONLYOFFICE 编辑器 HTML 页面（view 模式）。
+ *  api.js 通过 dp-agt 同源代理路径加载，ONLYOFFICE 会根据 script 的 src 自动推断
+ *  后续所有资源（css/js/iframe/接口）都走同一代理路径，浏览器全程只与 dp-agt 同源交互。 */
 export function buildOnlyOfficeHtml(input: OnlyOfficeHtmlInput): string {
-  const apiJs = `${input.dsUrl.replace(/\/+$/, '')}/web-apps/apps/api/documents/api.js`;
+  const proxyBase = input.proxyBase.replace(/\/+$/, '');
+  const apiJs = `${proxyBase}/web-apps/apps/api/documents/api.js`;
   const configJson = JSON.stringify(input.config);
 
   return `<!DOCTYPE html>
@@ -196,7 +199,7 @@ export function buildOnlyOfficeHtml(input: OnlyOfficeHtmlInput): string {
 </head>
 <body>
 <div id="placeholder"></div>
-<div id="fallback">无法加载 ONLYOFFICE 编辑器。请检查 Document Server 是否已启动（<code>${escapeHtml(input.dsUrl)}/welcome</code>）。</div>
+<div id="fallback">无法加载 ONLYOFFICE 编辑器。请检查 Document Server 是否已启动，或稍后重试。</div>
 <script src="${apiJs}"></script>
 <script>
 (function(){

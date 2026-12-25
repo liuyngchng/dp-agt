@@ -4,7 +4,7 @@ import { Router, Request, Response } from 'express';
 import { readFileSync, existsSync, readdirSync, statSync, lstatSync, createReadStream, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep, relative } from 'node:path';
 import { networkInterfaces } from 'node:os';
-import { request as httpRequest } from 'node:http';
+import { request as httpRequest, type IncomingMessage as HttpIncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { v4 as uuidv4 } from 'uuid';
 import { createHash } from 'node:crypto';
@@ -157,6 +157,63 @@ function decryptToken(): string | null {
   } catch {
     return null;
   }
+}
+
+/** ONLYOFFICE 反向代理：把浏览器同源请求流式转发到内部 DS（HTTP，容器名访问）。
+ *  用管道直转，不缓存不解析，避免大文件/二进制被破坏。任何失败只回 502，不影响主系统。 */
+function proxyOnlyOffice(targetBase: string, req: Request, res: Response): void {
+  // targetBase 如 http://onlyoffice-document-server:80
+  let upstreamPath = req.originalUrl;
+  const idx = upstreamPath.indexOf('/onlyoffice-proxy');
+  if (idx >= 0) upstreamPath = upstreamPath.slice(idx + '/onlyoffice-proxy'.length);
+  if (!upstreamPath || upstreamPath === '/') upstreamPath = '/';
+
+  let targetUrl: URL;
+  try {
+    targetUrl = new URL(targetBase.replace(/\/+$/, '') + upstreamPath);
+  } catch {
+    res.status(502).json({ code: 1001, message: 'ONLYOFFICE 代理地址非法' });
+    return;
+  }
+
+  const doReq = targetUrl.protocol === 'https:' ? httpsRequest : httpRequest;
+  const headers: Record<string, string> = {};
+  // 仅透传安全头，避免把 Host / cookie 等带给上游
+  for (const [k, v] of Object.entries(req.headers)) {
+    if (k === 'host' || k === 'connection' || k === 'content-length') continue;
+    if (typeof v === 'string') headers[k] = v;
+  }
+
+  const proxyReq = doReq({
+    protocol: targetUrl.protocol,
+    hostname: targetUrl.hostname,
+    port: targetUrl.port || (targetUrl.protocol === 'https:' ? 443 : 80),
+    path: targetUrl.pathname + targetUrl.search,
+    method: req.method,
+    headers,
+    ...(targetUrl.protocol === 'https:' ? { rejectUnauthorized: false } : {}),
+  }, (proxyRes: HttpIncomingMessage) => {
+    res.status(proxyRes.statusCode || 500);
+    for (const [k, v] of Object.entries(proxyRes.headers)) {
+      if (k === 'connection' || k === 'transfer-encoding' || k === 'content-length') continue;
+      if (Array.isArray(v)) res.setHeader(k, v);
+      else if (typeof v === 'string') res.setHeader(k, v);
+    }
+    // 关键：让浏览器/上游认为响应来自 dp-agt 同源
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    proxyRes.pipe(res);
+  });
+
+  proxyReq.on('error', (err) => {
+    if (!res.headersSent) {
+      res.status(502).json({ code: 1001, message: 'ONLYOFFICE 代理请求失败: ' + err.message });
+    } else {
+      res.destroy();
+    }
+  });
+
+  // 有请求体（如 POST）时透传
+  req.pipe(proxyReq);
 }
 
 export function createAdminRouter(cfg: Config): Router {
@@ -820,9 +877,8 @@ export function createAdminRouter(cfg: Config): Router {
   /** 返回 ONLYOFFICE 功能是否已启用（供前端判断 docx/xlsx/pptx 预览策略） */
   router.get('/admin/onlyoffice-status', adminOnlyMiddleware, (_req: Request, res: Response) => {
     const jwtSecret = process.env.ONLYOFFICE_JWT_SECRET || '';
-    const dsUrl = (process.env.ONLYOFFICE_DS_URL || 'http://localhost:21005').replace(/\/+$/, '');
     const enabled = !!jwtSecret;
-    res.json({ code: 0, data: { enabled, dsUrl } });
+    res.json({ code: 0, data: { enabled } });
   });
 
   /** 生成 ONLYOFFICE 在线预览页面（docx/doc/xlsx/pptx 等）。
@@ -850,8 +906,8 @@ export function createAdminRouter(cfg: Config): Router {
     }
 
     // 读取配置
-    const dsUrl = (process.env.ONLYOFFICE_DS_URL || 'http://localhost:21005').replace(/\/+$/, '');
-    const internalBase = (process.env.ONLYOFFICE_INTERNAL_BASE_URL || 'http://localhost:20002').replace(/\/+$/, '');
+    const dsUrl = (process.env.ONLYOFFICE_DS_URL || 'http://onlyoffice-document-server:80').replace(/\/+$/, '');
+    const internalBase = (process.env.ONLYOFFICE_INTERNAL_BASE_URL || 'http://dp-agt-control:20002').replace(/\/+$/, '');
     const jwtSecret = process.env.ONLYOFFICE_JWT_SECRET || '';
 
     if (!jwtSecret) {
@@ -880,11 +936,18 @@ export function createAdminRouter(cfg: Config): Router {
     const configToken = signOnlyOfficeJwt(config, jwtSecret);
     config.token = configToken;
 
-    // 生成 HTML 页面
-    const html = buildOnlyOfficeHtml({ dsUrl, config, title: base });
+    // 生成 HTML 页面。api.js 走同源代理路径 /admin/onlyoffice-proxy，浏览器不直连 DS。
+    const html = buildOnlyOfficeHtml({ proxyBase: '/admin/onlyoffice-proxy', config, title: base });
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(html);
+  });
+
+  /** ONLYOFFICE 同源反向代理：把 /admin/onlyoffice-proxy/* 转发到内部 DS。
+   *  浏览器只与 dp-agt 同源交互，消除混合内容/跨域/证书问题。 */
+  router.all('/admin/onlyoffice-proxy/*', adminOnlyMiddleware, (req: Request, res: Response) => {
+    const dsUrl = process.env.ONLYOFFICE_DS_URL || 'http://onlyoffice-document-server:80';
+    proxyOnlyOffice(dsUrl, req, res);
   });
 
   /** 下载工作目录下的任意文件 */

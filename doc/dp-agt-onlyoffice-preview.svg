@@ -1,187 +1,130 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1080" viewBox="0 0 1200 1080" font-family="PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 720" font-family="system-ui, -apple-system, 'Noto Sans SC', sans-serif">
   <defs>
-    <marker id="arrowGray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0 0 L10 5 L0 10 z" fill="#5f6368"/>
+    <marker id="arr" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#64748b"/>
     </marker>
-    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0 0 L10 5 L0 10 z" fill="#1a73e8"/>
+    <marker id="arr-b" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#4b6cb7"/>
     </marker>
-    <marker id="arrowGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0 0 L10 5 L0 10 z" fill="#0d904f"/>
-    </marker>
-    <marker id="arrowOrange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0 0 L10 5 L0 10 z" fill="#e37400"/>
-    </marker>
-    <filter id="shadow" x="-3%" y="-3%" width="106%" height="112%">
-      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity="0.08"/>
+
+    <filter id="sh" x="-3%" y="-3%" width="110%" height="110%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#000" flood-opacity="0.06"/>
     </filter>
-    <linearGradient id="frontendGrad" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#1a73e8"/>
-      <stop offset="100%" stop-color="#4a90f4"/>
-    </linearGradient>
-    <linearGradient id="backendGrad" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#0d904f"/>
-      <stop offset="100%" stop-color="#34a853"/>
-    </linearGradient>
-    <linearGradient id="dsGrad" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#e37400"/>
-      <stop offset="100%" stop-color="#f59e1b"/>
-    </linearGradient>
+
+    <symbol id="fa-desktop" viewBox="0 0 576 512"><path d="M64 0C28.7 0 0 28.7 0 64V352c0 35.3 28.7 64 64 64H240l-10.7 32H160c-17.7 0-32 14.3-32 32s14.3 32 32 32H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H346.7L336 416H512c35.3 0 64-28.7 64-64V64c0-35.3-28.7-64-64-64H64zM512 64V288H64V64H512z"/></symbol>
+    <symbol id="fa-server" viewBox="0 0 512 512"><path d="M64 32C28.7 32 0 60.7 0 96v64c0 35.3 28.7 64 64 64H448c35.3 0 64-28.7 64-64V96c0-35.3-28.7-64-64-64H64zm280 72a24 24 0 1 1 0 48 24 24 0 1 1 0-48zm48 24a24 24 0 1 1 48 0 24 24 0 1 1 -48 0zM64 288c-35.3 0-64 28.7-64 64v64c0 35.3 28.7 64 64 64H448c35.3 0 64-28.7 64-64V352c0-35.3-28.7-64-64-64H64zm280 72a24 24 0 1 1 0 48 24 24 0 1 1 0-48zm56 24a24 24 0 1 1 48 0 24 24 0 1 1 -48 0z"/></symbol>
+    <symbol id="fa-file-lines" viewBox="0 0 384 512"><path d="M64 0C28.7 0 0 28.7 0 64V448c0 35.3 28.7 64 64 64H320c35.3 0 64-28.7 64-64V160H256c-17.7 0-32-14.3-32-32V0H64zM256 0V128H384L256 0zM112 256H272c8.8 0 16 7.2 16 16s-7.2 16-16 16H112c-8.8 0-16-7.2-16-16s7.2-16 16-16zm0 64H272c8.8 0 16 7.2 16 16s-7.2 16-16 16H112c-8.8 0-16-7.2-16-16s7.2-16 16-16zm0 64H272c8.8 0 16 7.2 16 16s-7.2 16-16 16H112c-8.8 0-16-7.2-16-16s7.2-16 16-16z"/></symbol>
+    <symbol id="fa-route" viewBox="0 0 512 512"><path d="M320 256l96 96c4.6 4.6 5.9 11.5 3.5 17.4s-8.3 9.9-14.8 9.9l-32 0 0-96c0-17.7-14.3-32-32-32l-96 0c-8.8 0-16 7.2-16 16s7.2 16 16 16l80 0 0 64-32 0c-9.7 0-18.8 4.4-25 11.9s-8.5 16.7-6.5 25.9l32 96c2.5 7.5 9.4 12.4 17.2 12.4s14.7-4.9 17.2-12.4l32-96c2-9.2 1.1-18.7-6.5-25.9s-15.3-11.9-25-11.9zM416 416c0-17.7-14.3-32-32-32l-32 0 0-32 32 0c35.3 0 64 28.7 64 64l0 64c0 35.3-28.7 64-64 64l-32 0 0 32 32 0c17.7 0 32-14.3 32-32l0-128zM64 288c35.3 0 64-28.7 64-64l0-64c0-35.3 28.7-64 64-64l32 0 0 32-32 0c-17.7 0-32 14.3-32 32l0 64c0 35.3-28.7 64-64 64l-32 0 0 32 32 0c17.7 0 32-14.3 32-32l0-128z"/></symbol>
+    <symbol id="fa-download" viewBox="0 0 512 512"><path d="M288 32c0-17.7-14.3-32-32-32s-32 14.3-32 32V274.7l-73.4-73.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L288 274.7V32zM64 352c-35.3 0-64 28.7-64 64v32c0 35.3 28.7 64 64 64H448c35.3 0 64-28.7 64-64V416c0-35.3-28.7-64-64-64H346.5l-45.3 45.3c-25 25-65.5 25-90.5 0L165.5 352H64zm368 56a24 24 0 1 1 0 48 24 24 0 1 1 0-48z"/></symbol>
+    <symbol id="fa-key" viewBox="0 0 512 512"><path d="M336 352c97.2 0 176-78.8 176-176S433.2 0 336 0S160 78.8 160 176c0 18.7 2.9 36.8 8.3 53.7L7 391c-4.5 4.5-7 10.6-7 17v80c0 13.3 10.7 24 24 24h80c13.3 0 24-10.7 24-24V448h40c13.3 0 24-10.7 24-24V384h40c6.4 0 12.5-2.5 17-7l33.3-33.3c16.9 5.4 35 8.3 53.7 8.3zM376 96a40 40 0 1 1 0 80 40 40 0 1 1 0-80z"/></symbol>
+    <symbol id="fa-eye" viewBox="0 0 576 512"><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.4 243.7c-3.2 7.9-3.2 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.2-7.9 3.2-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM144 256a144 144 0 1 1 288 0 144 144 0 1 1 -288 0zm144-64a64 64 0 1 0 0 128 64 64 0 1 0 0-128z"/></symbol>
   </defs>
 
-  <!-- 背景 -->
-  <rect x="0" y="0" width="1200" height="1080" fill="#fafbfc" rx="6"/>
+  <rect width="1060" height="720" fill="#fafbfc"/>
 
   <!-- 标题 -->
-  <text x="40" y="44" font-size="26" font-weight="bold" fill="#202124">dp-agt 与 OnlyOffice 交互 · Word 文档在线预览原理</text>
-  <text x="40" y="68" font-size="13" fill="#5f6368">管理员在后台点击 docx/doc/xlsx/pptx 文件 → 浏览器 iframe 内嵌 OnlyOffice 编辑器 → 只读模式展示文档</text>
+  <text x="530" y="34" text-anchor="middle" fill="#1e293b" font-size="18" font-weight="700">dp-agt 与 OnlyOffice 文档在线预览</text>
+  <text x="530" y="54" text-anchor="middle" fill="#94a3b8" font-size="11">同源反向代理 · 浏览器全程只与 dp-agt 交互，无跨域 / 无混合内容 / 复用现有 HTTPS 证书</text>
 
-  <!-- 图例 -->
-  <g font-size="12" fill="#3c4043">
-    <rect x="760" y="22" width="16" height="16" rx="4" fill="#1a73e8"/>
-    <text x="782" y="35">前端（浏览器）</text>
-    <rect x="886" y="22" width="16" height="16" rx="4" fill="#0d904f"/>
-    <text x="908" y="35">后端（dp-agt）</text>
-    <rect x="1012" y="22" width="16" height="16" rx="4" fill="#e37400"/>
-    <text x="1034" y="35">OnlyOffice DS</text>
+  <!-- ══ 接入层 ══ -->
+  <text x="20" y="74" fill="#94a3b8" font-size="10" font-weight="600">接入层</text>
+
+  <g filter="url(#sh)">
+    <rect x="20" y="80" width="340" height="76" rx="6" fill="#fff" stroke="#cbd5e1" stroke-width="1"/>
   </g>
+  <use href="#fa-desktop" x="32" y="90" width="16" height="16" fill="#4b6cb7"/>
+  <text x="56" y="102" fill="#1e293b" font-size="13" font-weight="600">管理员浏览器（Web 后台）</text>
+  <text x="32" y="126" fill="#475569" font-size="10.5">会话工作目录 → 点击 docx / xlsx / pptx</text>
+  <text x="32" y="142" fill="#94a3b8" font-size="10">仅访问 https://{admin}:20001，不直连 DS</text>
 
-  <!-- ══════════════════════════════════ 前端区 ══════════════════════════════════ -->
-  <rect x="40" y="88" width="1120" height="262" fill="#e8f0fe" stroke="#c4d7ed" rx="12" filter="url(#shadow)"/>
-  <rect x="40" y="88" width="1120" height="32" fill="url(#frontendGrad)" rx="12"/>
-  <rect x="40" y="108" width="1120" height="12" fill="url(#frontendGrad)"/>
-  <text x="72" y="110" font-size="14" font-weight="bold" fill="#ffffff">🌐 前端（浏览器 · admin.html + admin.js）</text>
-  <text x="1010" y="110" font-size="12" fill="#ffffff" opacity="0.85">仅经 DS_URL:21005 与 OnlyOffice DS 通信</text>
-
-  <!-- 区块1: 探测 -->
-  <rect x="60" y="132" width="300" height="84" rx="8" fill="#ffffff" stroke="#1a73e8" stroke-width="1.5" filter="url(#shadow)"/>
-  <text x="76" y="157" font-size="14" font-weight="bold" fill="#174ea6">① 后台探测 OnlyOffice 状态</text>
-  <text x="76" y="181" font-size="12" fill="#3c4043">页面初始化时静默调用</text>
-  <text x="76" y="199" font-size="11" font-family="Consolas, Menlo, monospace" fill="#5f6368">GET /admin/onlyoffice-status</text>
-
-  <!-- 区块2: 文件列表 -->
-  <rect x="390" y="132" width="230" height="84" rx="8" fill="#ffffff" stroke="#1a73e8" stroke-width="1.5" filter="url(#shadow)"/>
-  <text x="406" y="157" font-size="14" font-weight="bold" fill="#174ea6">文件列表 · 预览按钮</text>
-  <text x="406" y="181" font-size="12" fill="#3c4043">按扩展名判断可否预览</text>
-  <text x="406" y="199" font-size="11" font-family="Consolas, Menlo, monospace" fill="#5f6368">docx/doc/xlsx/pptx…</text>
-
-  <!-- 区块3: iframe 弹窗 -->
-  <rect x="650" y="132" width="490" height="160" rx="8" fill="#ffffff" stroke="#1a73e8" stroke-width="1.5" filter="url(#shadow)"/>
-  <text x="666" y="157" font-size="14" font-weight="bold" fill="#174ea6">② iframe 弹窗（④ 返回编辑器 HTML）</text>
-  <text x="666" y="180" font-size="11" font-family="Consolas, Menlo, monospace" fill="#5f6368">src → /admin/sessions/{id}/onlyoffice-preview?path=xxx.docx</text>
-
-  <rect x="670" y="194" width="450" height="82" rx="6" fill="#fafbfc" stroke="#dadce0" stroke-dasharray="4 2"/>
-  <text x="686" y="214" font-size="12" font-weight="bold" fill="#174ea6">返回的 HTML 页面内容：</text>
-  <text x="686" y="234" font-size="11" fill="#5f6368" font-family="Consolas, Menlo, monospace">· 引入 DS_URL/web-apps/apps/api/documents/api.js</text>
-  <text x="686" y="252" font-size="11" fill="#5f6368" font-family="Consolas, Menlo, monospace">· new DocsAPI.DocEditor("placeholder", config)</text>
-  <text x="686" y="268" font-size="11" fill="#5f6368" font-family="Consolas, Menlo, monospace">· config 已含 HS256 签名 token</text>
-
-  <!-- 关键提示 -->
-  <rect x="60" y="232" width="560" height="96" rx="8" fill="#fef7e0" stroke="#ffc107" stroke-width="1"/>
-  <text x="76" y="257" font-size="12" font-weight="bold" fill="#7a5200">⚡ 核心：dp-agt 不直接把文件返回给浏览器</text>
-  <text x="76" y="279" font-size="12" fill="#7a5200">它只生成一个「已签名的 HTML 页面」，浏览器加载后自己</text>
-  <text x="76" y="297" font-size="12" fill="#7a5200">连接 OnlyOffice DS；文件由 DS 服务端主动回调拉取，</text>
-  <text x="76" y="315" font-size="12" fill="#7a5200">浏览器 ↔ DS 之间是直连，不经过 dp-agt 控制面。</text>
-
-  <!-- 前端内部箭头 -->
-  <path d="M360 174 L390 174" fill="none" stroke="#5f6368" stroke-width="1.2" marker-end="url(#arrowGray)"/>
-  <path d="M620 174 L650 174" fill="none" stroke="#1a73e8" stroke-width="1.5" marker-end="url(#arrowBlue)"/>
-
-  <!-- ══════════════════════════════════ 中间层箭头：前端 ↔ 后端 ══════════════════════════════════ -->
-  <!-- ② 请求（下行） -->
-  <path d="M760 292 L760 350" fill="none" stroke="#1a73e8" stroke-width="1.8" marker-end="url(#arrowBlue)"/>
-  <text x="772" y="330" font-size="11" fill="#1a73e8">② iframe 请求预览页</text>
-
-  <!-- ④ 返回 HTML（上行） -->
-  <path d="M400 350 L400 292" fill="none" stroke="#1a73e8" stroke-width="1.8" marker-end="url(#arrowBlue)"/>
-  <text x="120" y="330" font-size="11" fill="#1a73e8">④ 返回编辑器 HTML</text>
-
-  <!-- ══════════════════════════════════ 后端区 ══════════════════════════════════ -->
-  <rect x="40" y="362" width="1120" height="330" fill="#e6f4ea" stroke="#c6e6c9" rx="12" filter="url(#shadow)"/>
-  <rect x="40" y="362" width="1120" height="32" fill="url(#backendGrad)" rx="12"/>
-  <rect x="40" y="382" width="1120" height="12" fill="url(#backendGrad)"/>
-  <text x="72" y="384" font-size="14" font-weight="bold" fill="#ffffff">🖥️ 后端（dp-agt 控制面 Node.js · 内部下载服务器 :20002）</text>
-  <text x="1010" y="384" font-size="12" fill="#ffffff" opacity="0.85">llm_net 网桥内部可达</text>
-
-  <!-- 区块4: admin 路由 -->
-  <rect x="60" y="406" width="520" height="168" rx="8" fill="#ffffff" stroke="#0d904f" stroke-width="1.5" filter="url(#shadow)"/>
-  <rect x="60" y="406" width="520" height="30" rx="8" fill="#e6f4ea"/>
-  <rect x="60" y="430" width="520" height="6" fill="#e6f4ea"/>
-  <text x="76" y="427" font-size="14" font-weight="bold" fill="#0d652e">③ admin 路由：GET /admin/sessions/{id}/onlyoffice-preview</text>
-
-  <g font-size="11.5" fill="#3c4043">
-    <text x="76" y="464"><tspan font-weight="bold" fill="#0d904f">1.</tspan> 校验：path 非空、session 存在、扩展名 ∈ ONLYOFFICE_EXTS</text>
-    <text x="76" y="486"><tspan font-weight="bold" fill="#0d904f">2.</tspan> 读环境变量：DS_URL / JWT_SECRET / INTERNAL_BASE_URL / DOWNLOAD_PORT</text>
-    <text x="76" y="508"><tspan font-weight="bold" fill="#0d904f">3.</tspan> signDownloadToken：签发短期下载 token（5 分钟有效，HS256）</text>
-    <text x="76" y="530"><tspan font-weight="bold" fill="#0d904f">4.</tspan> buildOnlyOfficeConfig + signOnlyOfficeJwt（HS256 签名）</text>
-    <text x="76" y="552"><tspan font-weight="bold" fill="#0d904f">5.</tspan> buildOnlyOfficeHtml 生成编辑器 HTML → 返回浏览器</text>
+  <g filter="url(#sh)">
+    <rect x="400" y="80" width="640" height="76" rx="6" fill="#fff" stroke="#cbd5e1" stroke-width="1"/>
   </g>
+  <use href="#fa-eye" x="412" y="90" width="16" height="16" fill="#4b6cb7"/>
+  <text x="436" y="102" fill="#1e293b" font-size="13" font-weight="600">iframe 内嵌编辑器弹窗</text>
+  <text x="412" y="126" fill="#475569" font-size="10.5">同源请求：/admin/sessions/{id}/onlyoffice-preview?path=xxx.docx</text>
+  <text x="412" y="142" fill="#94a3b8" font-size="10">返回的 HTML 里 api.js 指向 /admin/onlyoffice-proxy/…，保持同源</text>
 
-  <!-- 区块5: 下载服务器 -->
-  <rect x="610" y="406" width="530" height="168" rx="8" fill="#ffffff" stroke="#0d904f" stroke-width="1.5" filter="url(#shadow)"/>
-  <rect x="610" y="406" width="530" height="30" rx="8" fill="#e6f4ea"/>
-  <rect x="610" y="430" width="530" height="6" fill="#e6f4ea"/>
-  <text x="626" y="427" font-size="14" font-weight="bold" fill="#0d652e">⑦⑧⑨ 内部下载服务器 startOnlyOfficeDownloadServer</text>
+  <!-- 接入层 → 控制面 -->
+  <line x1="200" y1="156" x2="200" y2="240" stroke="#4b6cb7" stroke-width="1.5" marker-end="url(#arr-b)"/>
+  <text x="212" y="200" fill="#4b6cb7" font-size="9.5" font-weight="600">① 预览请求</text>
 
-  <g font-size="11.5" fill="#3c4043">
-    <text x="626" y="464">监听 :20002（仅 llm_net 内部可达，无需 cookie 认证）</text>
-    <text x="626" y="486">① 取 download token → verifyDownloadToken 校验（防篡改 + 过期）</text>
-    <text x="626" y="508">② 优先从 runner 容器取文件；否则 fallback 本地 tasks/{id}/</text>
-    <text x="626" y="530">③ readFileSync 读字节 → 设 Content-Type 让 DS 识别格式</text>
-    <text x="626" y="552">④ 返回字节流（含 Access-Control-Allow-Origin: *）</text>
+  <line x1="720" y1="156" x2="720" y2="240" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="732" y="200" fill="#64748b" font-size="9.5">② 返回编辑器 HTML</text>
+
+  <!-- ══ 控制面 ══ -->
+  <text x="20" y="256" fill="#94a3b8" font-size="10" font-weight="600">控制面 dp-agt</text>
+
+  <g filter="url(#sh)">
+    <rect x="20" y="262" width="1020" height="212" rx="8" fill="#fff" stroke="#4b6cb7" stroke-width="1.5"/>
   </g>
+  <use href="#fa-server" x="34" y="272" width="18" height="18" fill="#4b6cb7"/>
+  <text x="58" y="286" fill="#1e293b" font-size="14" font-weight="700">控制面 (control)</text>
+  <text x="1026" y="286" text-anchor="end" fill="#94a3b8" font-size="10">全部仅 llm_net 内部可达</text>
+  <line x1="34" y1="296" x2="1026" y2="296" stroke="#e2e8f0" stroke-width="0.8"/>
 
-  <!-- 区块6: 两套密钥 -->
-  <rect x="60" y="590" width="1080" height="82" rx="8" fill="#fef7e0" stroke="#ffc107" stroke-width="1"/>
-  <text x="76" y="614" font-size="12" font-weight="bold" fill="#7a5200">🔐 两套独立密钥（安全关键）</text>
-  <text x="76" y="638" font-size="12" fill="#7a5200">A) ONLYOFFICE_JWT_SECRET — 用于 editor config 签名，与 DS 容器环境变量 JWT_SECRET 保持一致（docker run -e JWT_SECRET=…）</text>
-  <text x="76" y="660" font-size="12" fill="#7a5200">B) 下载 token 密钥 — 内存中 randomBytes(32)，进程重启轮换，旧 token 即时失效</text>
+  <!-- 子块 1：admin 路由 -->
+  <rect x="40" y="310" width="310" height="146" rx="5" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+  <use href="#fa-route" x="52" y="320" width="13" height="13" fill="#4b6cb7"/>
+  <text x="71" y="331" fill="#334155" font-size="11.5" font-weight="600">admin 路由 · 生成预览页</text>
+  <text x="52" y="354" fill="#475569" font-size="10">GET /admin/onlyoffice-preview</text>
+  <text x="52" y="372" fill="#64748b" font-size="9.5">校验 path / session / 扩展名</text>
+  <text x="52" y="388" fill="#64748b" font-size="9.5">签发下载 token（短期有效）</text>
+  <text x="52" y="404" fill="#64748b" font-size="9.5">构建 config + HS256 JWT 签名</text>
+  <text x="52" y="420" fill="#64748b" font-size="9.5">生成 HTML，api.js 走同源代理</text>
+  <text x="52" y="440" fill="#94a3b8" font-size="9">返回给浏览器 iframe</text>
 
-  <!-- ══════════════════════════════════ 中间层箭头：后端 ↔ DS ══════════════════════════════════ -->
-  <!-- ⑦ DS 拉文件（上行） -->
-  <path d="M860 692 L860 744" fill="none" stroke="#e37400" stroke-width="1.8" marker-end="url(#arrowOrange)"/>
-  <text x="872" y="726" font-size="11" fill="#e37400">⑦ DS 按 downloadUrl + token 拉取文件</text>
+  <!-- 子块 2：反向代理 -->
+  <rect x="375" y="310" width="310" height="146" rx="5" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+  <use href="#fa-route" x="387" y="320" width="13" height="13" fill="#4b6cb7"/>
+  <text x="406" y="331" fill="#334155" font-size="11.5" font-weight="600">同源反向代理</text>
+  <text x="387" y="354" fill="#475569" font-size="10">/admin/onlyoffice-proxy/*</text>
+  <text x="387" y="372" fill="#64748b" font-size="9.5">把浏览器请求流式转发到 DS</text>
+  <text x="387" y="388" fill="#64748b" font-size="9.5">api.js 用 currentScript.src 自动</text>
+  <text x="387" y="404" fill="#64748b" font-size="9.5">推断所有资源路径并跟随代理</text>
+  <text x="387" y="420" fill="#64748b" font-size="9.5">css / js / iframe 全部同源</text>
+  <text x="387" y="440" fill="#94a3b8" font-size="9">目标：http://onlyoffice-document-server:80</text>
 
-  <!-- ⑨ 返回字节（下行） -->
-  <path d="M1000 744 L1000 692" fill="none" stroke="#0d904f" stroke-width="1.8" marker-end="url(#arrowGreen)"/>
-  <text x="1012" y="726" font-size="11" fill="#0d904f">⑨ 返回文件字节流</text>
+  <!-- 子块 3：下载服务器 -->
+  <rect x="710" y="310" width="310" height="146" rx="5" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+  <use href="#fa-download" x="722" y="320" width="13" height="13" fill="#4b6cb7"/>
+  <text x="741" y="331" fill="#334155" font-size="11.5" font-weight="600">内部下载服务器 :20002</text>
+  <text x="722" y="354" fill="#475569" font-size="10">/onlyoffice-download?token=…</text>
+  <text x="722" y="372" fill="#64748b" font-size="9.5">校验短期下载 token</text>
+  <text x="722" y="388" fill="#64748b" font-size="9.5">优先从 runner 取文件</text>
+  <text x="722" y="404" fill="#64748b" font-size="9.5">否则读本地 tasks/{id}/</text>
+  <text x="722" y="420" fill="#64748b" font-size="9.5">返回原始字节流</text>
+  <text x="722" y="440" fill="#94a3b8" font-size="9">仅供 DS 服务端调用，浏览器不涉及</text>
 
-  <!-- ══════════════════════════════════ OnlyOffice DS 区 ══════════════════════════════════ -->
-  <rect x="40" y="756" width="1120" height="210" fill="#fef7e0" stroke="#f8d59e" rx="12" filter="url(#shadow)"/>
-  <rect x="40" y="756" width="1120" height="32" fill="url(#dsGrad)" rx="12"/>
-  <rect x="40" y="776" width="1120" height="12" fill="url(#dsGrad)"/>
-  <text x="72" y="778" font-size="14" font-weight="bold" fill="#ffffff">📄 OnlyOffice Document Server（Docker 容器 · 独立后端服务）</text>
-  <text x="1010" y="778" font-size="12" fill="#ffffff" opacity="0.85">onlyoffice/documentserver</text>
+  <!-- 密钥说明 -->
+  <use href="#fa-key" x="52" y="460" width="12" height="12" fill="#4b6cb7" opacity="0.7"/>
+  <text x="70" y="470" fill="#64748b" font-size="9.5">两套独立密钥：ONLYOFFICE_JWT_SECRET（与 DS 一致，签名 editor config）· 下载 token 密钥（内存随机，进程重启轮换）</text>
 
-  <!-- 区块7: DocsAPI -->
-  <rect x="60" y="804" width="520" height="70" rx="8" fill="#ffffff" stroke="#e37400" stroke-width="1.5" filter="url(#shadow)"/>
-  <text x="76" y="828" font-size="14" font-weight="bold" fill="#e37400">⑤⑥ 提供 DocsAPI（JavaScript）</text>
-  <text x="76" y="850" font-size="12" fill="#3c4043">浏览器从 DS_URL:21005 加载 api.js →</text>
-  <text x="76" y="868" font-size="11" font-family="Consolas, Menlo, monospace" fill="#5f6368">new DocsAPI.DocEditor("placeholder", config)</text>
+  <!-- 控制面 → DS -->
+  <line x1="530" y1="474" x2="530" y2="520" stroke="#4b6cb7" stroke-width="1.5" marker-end="url(#arr-b)"/>
+  <text x="542" y="500" fill="#4b6cb7" font-size="9.5" font-weight="600">③ 反向代理转发（内部 HTTP）</text>
 
-  <!-- 区块8: 拉取文件 -->
-  <rect x="610" y="804" width="530" height="70" rx="8" fill="#ffffff" stroke="#e37400" stroke-width="1.5" filter="url(#shadow)"/>
-  <text x="626" y="828" font-size="14" font-weight="bold" fill="#e37400">⑦ 服务端拉取文档源文件</text>
-  <text x="626" y="850" font-size="12" fill="#3c4043">DS 读 config.document.url（downloadUrl）→ HTTP GET</text>
-  <text x="626" y="868" font-size="12" fill="#3c4043">→ dp-agt 内部下载服务器 :20002 → 获取文件字节</text>
+  <!-- ══ 外部依赖 ══ -->
+  <text x="20" y="536" fill="#94a3b8" font-size="10" font-weight="600">外部依赖</text>
 
-  <!-- 区块9: 渲染 -->
-  <rect x="60" y="886" width="1080" height="60" rx="8" fill="#ffffff" stroke="#e37400" stroke-width="1.5" filter="url(#shadow)"/>
-  <text x="76" y="912" font-size="14" font-weight="bold" fill="#e37400">⑩ 服务端解析 × 转换 × 渲染</text>
-  <text x="76" y="936" font-size="12" fill="#3c4043">拉取到 .docx → DS 引擎解析 → 转换 HTML/Canvas → 返回浏览器 → 只读 view 模式、中文 UI（lang: zh-CN）</text>
+  <g filter="url(#sh)">
+    <rect x="20" y="542" width="1020" height="86" rx="6" fill="#fff" stroke="#cbd5e1" stroke-width="1"/>
+  </g>
+  <use href="#fa-file-lines" x="32" y="552" width="16" height="16" fill="#4b6cb7"/>
+  <text x="56" y="564" fill="#1e293b" font-size="12.5" font-weight="600">OnlyOffice Document Server</text>
+  <text x="1026" y="564" text-anchor="end" fill="#94a3b8" font-size="10">Docker 容器 · 仅 llm_net 内部</text>
+  <text x="32" y="586" fill="#475569" font-size="10.5">提供 DocsAPI（api.js / css / iframe）→ 经 dp-agt 代理返回浏览器</text>
+  <text x="32" y="604" fill="#475569" font-size="10.5">服务端读取 config.document.url → 调用 dp-agt 下载服务器 :20002 拉取文件字节</text>
+  <text x="32" y="622" fill="#94a3b8" font-size="10">解析 → 转换 → 只读 view 模式渲染（中文 UI）</text>
 
-  <!-- ══════════════════════════════════ 跨层箭头（右侧通道） ══════════════════════════════════ -->
-  <!-- ⑤⑥ 浏览器 → DS 加载 api.js -->
-  <path d="M1140 240 L1178 240 L1178 840 L1140 840" fill="none" stroke="#e37400" stroke-width="1.8" stroke-dasharray="6 3" marker-end="url(#arrowOrange)"/>
-  <text x="1152" y="540" font-size="11" fill="#e37400" transform="rotate(-90 1152 540)" text-anchor="middle">⑤ 加载 api.js ⑥ 初始化 DocEditor</text>
+  <!-- DS → 下载服务器 -->
+  <line x1="864" y1="542" x2="864" y2="474" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="876" y="512" fill="#64748b" font-size="9.5">④ 拉取文件</text>
 
-  <!-- ⑩ DS → 浏览器 渲染 -->
-  <path d="M1140 916 L1178 916 L1178 240 L1140 240" fill="none" stroke="#e37400" stroke-width="1.8" stroke-dasharray="6 3" marker-end="url(#arrowOrange)"/>
-  <text x="1152" y="600" font-size="11" fill="#e37400" transform="rotate(-90 1152 600)" text-anchor="middle">⑩ 转换后渲染显示</text>
-
-  <!-- ══════════════════════════════════ 总结 ══════════════════════════════════ -->
-  <rect x="40" y="986" width="1120" height="76" rx="10" fill="#ffffff" stroke="#dadce0" stroke-width="1" filter="url(#shadow)"/>
-  <text x="56" y="1012" font-size="14" font-weight="bold" fill="#202124">📊 交互路径总结</text>
-  <text x="56" y="1036" font-size="12" fill="#3c4043">前端 ②→ 后端 admin 路由 ④→ 返回 HTML（含已签名 config + token）⑤⑥→ OnlyOffice DS（api.js + init）</text>
-  <text x="56" y="1054" font-size="12" fill="#3c4043">OnlyOffice DS ⑦→ dp-agt 下载服务器（:20002 内部端口，token 校验）⑧ 读文件 ⑨ 返回字节 ⑩→ 转换渲染到浏览器</text>
+  <!-- 底部流水线 -->
+  <rect x="20" y="646" width="1020" height="58" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="32" y="666" fill="#334155" font-size="11" font-weight="600">交互路径</text>
+  <text x="32" y="688" fill="#475569" font-size="10.5">
+    <tspan>浏览器 ① 请求预览页 → dp-agt 生成 HTML ② 返回 → 浏览器加载 api.js → dp-agt ③ 反向代理转发到 DS → DS ④ 经下载服务器拉文件 → 渲染回显</tspan>
+  </text>
 </svg>
