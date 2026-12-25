@@ -34,7 +34,7 @@
   </g>
   <use href="#fa-desktop" x="32" y="90" width="16" height="16" fill="#4b6cb7"/>
   <text x="56" y="102" fill="#1e293b" font-size="13" font-weight="600">管理员浏览器（Web 后台）</text>
-  <text x="32" y="126" fill="#475569" font-size="10.5">会话工作目录 → 点击 docx / xlsx / pptx</text>
+  <text x="32" y="126" fill="#475569" font-size="10.5">会话工作目录 → 点击 doc / docx / xlsx / pptx</text>
   <text x="32" y="142" fill="#94a3b8" font-size="10">仅访问 https://{admin}:20001，不直连 DS</text>
 
   <g filter="url(#sh)">
@@ -42,8 +42,8 @@
   </g>
   <use href="#fa-eye" x="412" y="90" width="16" height="16" fill="#4b6cb7"/>
   <text x="436" y="102" fill="#1e293b" font-size="13" font-weight="600">iframe 内嵌编辑器弹窗</text>
-  <text x="412" y="126" fill="#475569" font-size="10.5">同源请求：/admin/sessions/{id}/onlyoffice-preview?path=xxx.docx</text>
-  <text x="412" y="142" fill="#94a3b8" font-size="10">返回的 HTML 里 api.js 指向 /admin/onlyoffice-proxy/…，保持同源</text>
+  <text x="412" y="126" fill="#475569" font-size="10.5">同源请求：/admin/sessions/{id}/onlyoffice-preview?path=xxx.doc</text>
+  <text x="412" y="142" fill="#94a3b8" font-size="10">后端按 magic number 判真实格式，老 .doc 先经 doc-util 转 docx</text>
 
   <!-- 接入层 → 控制面 -->
   <line x1="200" y1="156" x2="200" y2="240" stroke="#4b6cb7" stroke-width="1.5" marker-end="url(#arr-b)"/>
@@ -68,9 +68,9 @@
   <use href="#fa-route" x="52" y="320" width="13" height="13" fill="#4b6cb7"/>
   <text x="71" y="331" fill="#334155" font-size="11.5" font-weight="600">admin 路由 · 生成预览页</text>
   <text x="52" y="354" fill="#475569" font-size="10">GET /admin/onlyoffice-preview</text>
-  <text x="52" y="372" fill="#64748b" font-size="9.5">校验 path / session / 扩展名</text>
-  <text x="52" y="388" fill="#64748b" font-size="9.5">签发下载 token（短期有效）</text>
-  <text x="52" y="404" fill="#64748b" font-size="9.5">构建 config + HS256 JWT 签名</text>
+  <text x="52" y="372" fill="#64748b" font-size="9.5">读文件头判真实格式（magic number）</text>
+  <text x="52" y="388" fill="#64748b" font-size="9.5">老 .doc → doc-util 转 docx → 缓存</text>
+  <text x="52" y="404" fill="#64748b" font-size="9.5">签发下载 token + HS256 JWT 签名</text>
   <text x="52" y="420" fill="#64748b" font-size="9.5">生成 HTML，api.js 走同源代理</text>
   <text x="52" y="440" fill="#94a3b8" font-size="9">返回给浏览器 iframe</text>
 
@@ -78,21 +78,21 @@
   <rect x="375" y="310" width="310" height="146" rx="5" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
   <use href="#fa-route" x="387" y="320" width="13" height="13" fill="#4b6cb7"/>
   <text x="406" y="331" fill="#334155" font-size="11.5" font-weight="600">同源反向代理</text>
-  <text x="387" y="354" fill="#475569" font-size="10">/admin/onlyoffice-proxy/*</text>
+  <text x="387" y="354" fill="#475569" font-size="10">/admin/onlyoffice-proxy/* + /cache/*</text>
   <text x="387" y="372" fill="#64748b" font-size="9.5">把浏览器请求流式转发到 DS</text>
   <text x="387" y="388" fill="#64748b" font-size="9.5">api.js 用 currentScript.src 自动</text>
-  <text x="387" y="404" fill="#64748b" font-size="9.5">推断所有资源路径并跟随代理</text>
-  <text x="387" y="420" fill="#64748b" font-size="9.5">css / js / iframe 全部同源</text>
+  <text x="387" y="404" fill="#64748b" font-size="9.5">推断资源路径并跟随代理</text>
+  <text x="387" y="420" fill="#64748b" font-size="9.5">/cache/* 代理 DS 缓存文件</text>
   <text x="387" y="440" fill="#94a3b8" font-size="9">目标：http://onlyoffice-document-server:80</text>
 
   <!-- 子块 3：下载服务器 -->
   <rect x="710" y="310" width="310" height="146" rx="5" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
   <use href="#fa-download" x="722" y="320" width="13" height="13" fill="#4b6cb7"/>
-  <text x="741" y="331" fill="#334155" font-size="11.5" font-weight="600">内部下载服务器 :20002</text>
+  <text x="741" y="331" fill="#334155" font-size="11.5" font-weight="600">内部下载服务器 :22001</text>
   <text x="722" y="354" fill="#475569" font-size="10">/onlyoffice-download?token=…</text>
   <text x="722" y="372" fill="#64748b" font-size="9.5">校验短期下载 token</text>
-  <text x="722" y="388" fill="#64748b" font-size="9.5">优先从 runner 取文件</text>
-  <text x="722" y="404" fill="#64748b" font-size="9.5">否则读本地 tasks/{id}/</text>
+  <text x="722" y="388" fill="#64748b" font-size="9.5">缓存文件（doc 转 docx）直读本地</text>
+  <text x="722" y="404" fill="#64748b" font-size="9.5">否则优先从 runner 取，再本地</text>
   <text x="722" y="420" fill="#64748b" font-size="9.5">返回原始字节流</text>
   <text x="722" y="440" fill="#94a3b8" font-size="9">仅供 DS 服务端调用，浏览器不涉及</text>
 
@@ -114,8 +114,8 @@
   <text x="56" y="564" fill="#1e293b" font-size="12.5" font-weight="600">OnlyOffice Document Server</text>
   <text x="1026" y="564" text-anchor="end" fill="#94a3b8" font-size="10">Docker 容器 · 仅 llm_net 内部</text>
   <text x="32" y="586" fill="#475569" font-size="10.5">提供 DocsAPI（api.js / css / iframe）→ 经 dp-agt 代理返回浏览器</text>
-  <text x="32" y="604" fill="#475569" font-size="10.5">服务端读取 config.document.url → 调用 dp-agt 下载服务器 :20002 拉取文件字节</text>
-  <text x="32" y="622" fill="#94a3b8" font-size="10">解析 → 转换 → 只读 view 模式渲染（中文 UI）</text>
+  <text x="32" y="604" fill="#475569" font-size="10.5">服务端读取 config.document.url → 调用 dp-agt 下载服务器 :22001 拉取文件字节</text>
+  <text x="32" y="622" fill="#94a3b8" font-size="10">解析 → 转换 → 只读 view 模式渲染（中文 UI），缓存文件经 /cache/* 同源返回</text>
 
   <!-- DS → 下载服务器 -->
   <line x1="864" y1="542" x2="864" y2="474" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
@@ -125,6 +125,6 @@
   <rect x="20" y="646" width="1020" height="58" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
   <text x="32" y="666" fill="#334155" font-size="11" font-weight="600">交互路径</text>
   <text x="32" y="688" fill="#475569" font-size="10.5">
-    <tspan>浏览器 ① 请求预览页 → dp-agt 生成 HTML ② 返回 → 浏览器加载 api.js → dp-agt ③ 反向代理转发到 DS → DS ④ 经下载服务器拉文件 → 渲染回显</tspan>
+    <tspan>浏览器 ① 请求预览页 → dp-agt 判格式（老 doc 转 docx）② 返回 HTML → 浏览器加载 api.js → ③ 反向代理转发到 DS → DS ④ 经下载服务器拉文件 → 渲染回显（缓存经 /cache/* 同源返回）</tspan>
   </text>
 </svg>

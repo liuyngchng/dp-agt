@@ -161,12 +161,15 @@ function decryptToken(): string | null {
 }
 
 /** ONLYOFFICE 反向代理：把浏览器同源请求流式转发到内部 DS（HTTP，容器名访问）。
- *  用管道直转，不缓存不解析，避免大文件/二进制被破坏。任何失败只回 502，不影响主系统。 */
-function proxyOnlyOffice(targetBase: string, req: Request, res: Response): void {
+ *  用管道直转，不缓存不解析，避免大文件/二进制被破坏。任何失败只回 502，不影响主系统。
+ *  stripPrefix 指定要从 URL 去掉的代理前缀，如 /admin/onlyoffice-proxy；空串表示不去前缀（如 /cache/*）。 */
+function proxyOnlyOffice(targetBase: string, req: Request, res: Response, stripPrefix = '/admin/onlyoffice-proxy'): void {
   // targetBase 如 http://onlyoffice-document-server:80
   let upstreamPath = req.originalUrl;
-  const idx = upstreamPath.indexOf('/onlyoffice-proxy');
-  if (idx >= 0) upstreamPath = upstreamPath.slice(idx + '/onlyoffice-proxy'.length);
+  if (stripPrefix) {
+    const idx = upstreamPath.indexOf(stripPrefix);
+    if (idx >= 0) upstreamPath = upstreamPath.slice(idx + stripPrefix.length);
+  }
   if (!upstreamPath || upstreamPath === '/') upstreamPath = '/';
 
   let targetUrl: URL;
@@ -1118,7 +1121,19 @@ export function createAdminRouter(cfg: Config): Router {
       res.status(503).json({ code: 1001, message: 'ONLYOFFICE 未配置' });
       return;
     }
-    proxyOnlyOffice(dsUrl, req, res);
+    proxyOnlyOffice(dsUrl, req, res, '/admin/onlyoffice-proxy');
+  });
+
+  /** ONLYOFFICE 缓存文件代理：DS 生成的 cache/files/... 等 URL 不带代理前缀，
+   *  单独加一条 /cache/* 路由转发到 DS 的 /cache/*，让缓存文件能同源访问。 */
+  router.all('/cache/*', adminOnlyMiddleware, (req: Request, res: Response) => {
+    const dsUrl = process.env.ONLYOFFICE_DS_URL || 'http://onlyoffice-document-server:80';
+    if (!dsUrl) {
+      log.warn({}, 'onlyoffice_proxy_disabled_no_ds_url');
+      res.status(503).json({ code: 1001, message: 'ONLYOFFICE 未配置' });
+      return;
+    }
+    proxyOnlyOffice(dsUrl, req, res, '');
   });
 
   /** 下载工作目录下的任意文件 */

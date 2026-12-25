@@ -287,6 +287,35 @@ curl -k https://<控制面IP>:20001/health
 | `ONLYOFFICE_JWT_SECRET` | 空 | 控制面 | 与 Document Server 的 JWT_SECRET 完全一致，为空则禁用 ONLYOFFICE |
 | `ONLYOFFICE_DOWNLOAD_PORT` | `22001` | 控制面 | 内部下载服务监听端口 |
 
+### ONLYOFFICE 文档在线预览（可选）
+
+> 仅在配置 `ONLYOFFICE_JWT_SECRET` 后启用。未配置时系统行为与改动前完全一致：doc/docx 走 doc-util→PDF，xlsx/pptx 等无预览。
+
+**部署步骤**：
+
+```bash
+# 1. 启动 Document Server（自动生成 JWT_SECRET 并写入 data/.runner-env）
+./build/deploy-onlyoffice.sh
+
+# 2. 重启控制面（自动加载 .runner-env 里的 ONLYOFFICE_JWT_SECRET）
+./build/deploy.sh up control   # 用 up 而非 restart，确保新环境变量注入
+```
+
+**预览链路**：
+
+```
+浏览器 → control(20001 HTTPS) → 反向代理 → DS(80, llm_net 内部)
+                                   ↓
+                          DS 下载文件：control(22001 内部下载服务)
+```
+
+**关键设计**：
+
+- **同源反向代理**：`/admin/onlyoffice-proxy/*` 和 `/cache/*` 两条路由把 DS 资源以同源 HTTPS 暴露给浏览器，无跨域/混合内容/证书问题；
+- **doc 格式识别**：用 magic number 判真实格式，老 `.doc`（OLE2）先经 doc-util `/convert/doc` 转 docx 再渲染（doc-util 自带内容哈希缓存），真实 `.docx` 直接用原始文件；
+- **缓存文件**：doc→docx 转换产物缓存到控制面本地 `runtime_dir/onlyoffice-cache/`，DS 经下载服务器 `cache:true` token 读取；
+- **故障隔离**：任何 ONLYOFFICE 组件失败只打 `warn` 日志，不影响系统其他功能（详见 `src/services/onlyoffice-*.ts` 的 try/catch 与 error 事件处理）。
+
 ---
 
 ## 8. 常见问题
