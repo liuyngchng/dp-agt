@@ -1668,7 +1668,7 @@ function renderTasksPage(list) {
         // 会话记录仅在 session 仍 active 时可点；已关闭/无 session 时置灰。
         const sessionOpen = hasSession && t.session_status === 'active';
         const viewBtn = sessionOpen
-            ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="viewSession('${escHtml(t.session_id)}', '${taskId}', '${escHtml(t.status || '')}')" title="会话记录"><i class="fas fa-comments"></i></button>`
+            ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="viewSession('${escHtml(t.session_id)}', '${taskId}', '${escHtml(t.status || '')}')" title="任务跟踪"><i class="fas fa-comments"></i></button>`
             : `<button class="cfg-btn-sm cfg-btn-icon" disabled title="${hasSession ? '会话已关闭' : '无会话记录'}"><i class="fas fa-comments"></i></button>`;
         // 停止按钮：仅管理员、且任务处于排队中/处理中时可用
         const canStop = _isAdmin && (t.status === 'pending' || t.status === 'processing');
@@ -2611,11 +2611,21 @@ function filterTraceMessages(rawStr) {
 }
 
 async function viewTrace(taskId) {
+    // 先打开弹窗并显示加载态，fetch 完成后再填充内容，避免网络卡时点按钮无反馈
+    document.getElementById('traceMeta').innerHTML = '';
+    document.getElementById('traceContent').innerHTML = spinnerHtml('#4b6cb7');
+    document.getElementById('traceExportBtn').style.display = 'none';
+    document.getElementById('traceExportMdBtn').style.display = 'none';
+    document.getElementById('traceModal').classList.add('show');
+    document.getElementById('traceModalTitle').innerHTML = '<i class="fas fa-terminal"></i> sdk_trace';
     try {
         const res = await fetch(API + '/audit/' + encodeURIComponent(taskId));
         const json = await res.json();
         const t = json.data;
-        if (!t) { toast('任务不存在', 'error'); return; }
+        if (!t) {
+            document.getElementById('traceContent').textContent = '(任务不存在)';
+            return;
+        }
 
         _traceTask = t;
         _traceRaw = t.sdk_trace || '';
@@ -2675,9 +2685,8 @@ async function viewTrace(taskId) {
         }
         document.getElementById('traceExportBtn').style.display = _traceRaw ? 'inline-flex' : 'none';
         document.getElementById('traceExportMdBtn').style.display = _traceRaw ? 'inline-flex' : 'none';
-        document.getElementById('traceModal').classList.add('show');
     } catch (err) {
-        toast('查看失败: ' + err.message, 'error');
+        document.getElementById('traceContent').innerHTML = '<div style="color:#e53e3e;padding:24px;text-align:center;">查看失败: ' + escHtml(err.message) + '</div>';
     }
 }
 
@@ -3963,16 +3972,23 @@ function pagerHtml(page, totalPages, fnName, mode) {
 let _auditDetailData = null;  // 当前查看的详情数据，供导出使用
 
 async function viewAuditDetail(taskId) {
+    // 先打开弹窗并显示加载态，fetch 完成后再填充内容，避免网络卡时点按钮无反馈
+    document.getElementById('auditDetailContent').innerHTML = spinnerHtml('#4b6cb7');
+    document.getElementById('auditDetailModal').classList.add('show');
+    document.querySelector('#auditDetailModal h3 span').innerHTML = '<i class="fas fa-history"></i> 任务执行时间线';
     try {
         const res = await fetch(API + '/audit/' + encodeURIComponent(taskId));
         const json = await res.json();
         const t = json.data;
-        if (!t) return toast('未找到', 'error');
+        if (!t) {
+            document.getElementById('auditDetailContent').innerHTML = '<div style="color:#999;padding:24px;text-align:center;">未找到该任务</div>';
+            return;
+        }
         _auditDetailData = t;
         document.getElementById('auditDetailContent').innerHTML = auditTimelineHtml(t);
-        document.getElementById('auditDetailModal').classList.add('show');
-        document.querySelector('#auditDetailModal h3 span').innerHTML = '<i class="fas fa-history"></i> 任务执行时间线';
-    } catch (err) { toast('加载详情失败: ' + err.message, 'error'); }
+    } catch (err) {
+        document.getElementById('auditDetailContent').innerHTML = '<div style="color:#e53e3e;padding:24px;text-align:center;">加载详情失败: ' + escHtml(err.message) + '</div>';
+    }
 }
 
 function auditTimelineHtml(t) {
