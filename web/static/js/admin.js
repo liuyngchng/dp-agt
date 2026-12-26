@@ -2184,6 +2184,8 @@ async function loadSimulateTab() {
     const res = await fetch(API + '/interfaces');
     const json = await res.json();
     const list = Array.isArray(json.data) ? json.data : [];
+    // 与“访问路径”表格一致，按功能名中的序号标签自然排序
+    list.sort(ifaceOrderCompare);
     const sel = document.getElementById('simIface');
     sel.innerHTML = '<option value="">-- 请选择访问路径 --</option>' +
         list.map(i => '<option value="' + escHtml(i.path) + '">' + escHtml(i.name) + ' (' + escHtml(i.path) + ')</option>').join('');
