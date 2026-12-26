@@ -3178,6 +3178,10 @@ function renderSessionsPage(list) {
 
 // 会话工作目录文件浏览
 let _sessionFilesSessionId = '';
+// 文件预览 iframe 加载兜底 timer（快速切换文件时清除旧 timer，避免错乱）
+let _previewLoadTimer = null;
+// 预览请求序号：每次打开预览自增，旧请求的异步回调据此判断是否已过期
+let _previewSeq = 0;
 
 async function openSessionFiles(sessionId) {
     _sessionFilesSessionId = sessionId;
@@ -3338,6 +3342,9 @@ function closeSessionFiles() {
 
 async function previewSessionFile(relPath) {
     if (!_sessionFilesSessionId) return;
+    // 自增序号，使上一次预览尚未完成的异步回调（fetch/onload/timeout）作废
+    const seq = ++_previewSeq;
+    if (_previewLoadTimer) { clearTimeout(_previewLoadTimer); _previewLoadTimer = null; }
     document.getElementById('sessionFilePreviewTitle').innerHTML = '<i class="fas fa-file-alt"></i> ' + escHtml(relPath);
     document.getElementById('sessionFilePreviewModal').classList.add('show');
     const contentEl = document.getElementById('sessionFilePreviewContent');
@@ -3357,21 +3364,37 @@ async function previewSessionFile(relPath) {
     if (imageEl) imageEl.style.display = 'none';
     if (pdfEl) pdfEl.style.display = 'none';
     if (pdfEl) pdfEl.src = 'about:blank';
+    if (pdfEl) pdfEl.onload = null;
     if (onlyofficeEl) onlyofficeEl.style.display = 'none';
     if (onlyofficeEl) onlyofficeEl.src = 'about:blank';
+    if (onlyofficeEl) onlyofficeEl.onload = null;
     if (modeBtn) modeBtn.style.display = 'none';
     // 加载态：用中性文字占位，避免闪现深色源码框
-    if (loadingEl) loadingEl.style.display = 'block';
+    if (loadingEl) loadingEl.style.display = 'flex';
+    // 若 iframe 一直未 onload（如转换失败/网络异常），超时后兜底展示并隐藏菊花
+    function bindIframeLoading(iframeEl) {
+        if (!iframeEl) return;
+        iframeEl.onload = function () {
+            if (seq !== _previewSeq) return;
+            if (iframeEl.style.display === 'none') iframeEl.style.display = 'block';
+            if (loadingEl) loadingEl.style.display = 'none';
+        };
+        _previewLoadTimer = setTimeout(function () {
+            if (seq !== _previewSeq) return;
+            if (iframeEl && iframeEl.style.display === 'none') iframeEl.style.display = 'block';
+            if (loadingEl) loadingEl.style.display = 'none';
+        }, 30000);
+    }
     try {
         // ONLYOFFICE 格式（含 doc/docx）：统一走 /onlyoffice-preview。
         // 后端内部用 magic number 判断真实格式，真实 .doc 自动经 doc-util 转 docx 再渲染。
         if (isOnlyOfficeFileName(relPath)) {
-            if (loadingEl) loadingEl.style.display = 'none';
             contentEl.style.display = 'none';
             if (modeBtn) modeBtn.style.display = 'none';
             if (onlyofficeEl) {
+                onlyofficeEl.style.display = 'none';
+                bindIframeLoading(onlyofficeEl);
                 onlyofficeEl.src = API + '/sessions/' + encodeURIComponent(_sessionFilesSessionId) + '/onlyoffice-preview?path=' + encodeURIComponent(relPath);
-                onlyofficeEl.style.display = 'block';
             }
             return;
         }
@@ -3380,18 +3403,19 @@ async function previewSessionFile(relPath) {
         // 不走 base64 塞 JSON 的旧路径，避免大文档预览空白。
         const _ext = relPath.slice(relPath.lastIndexOf('.') + 1).toLowerCase();
         if (_ext === 'pdf' || _ext === 'doc' || _ext === 'docx') {
-            if (loadingEl) loadingEl.style.display = 'none';
             contentEl.style.display = 'none';
             if (modeBtn) modeBtn.style.display = 'none';
             if (pdfEl) {
+                pdfEl.style.display = 'none';
+                bindIframeLoading(pdfEl);
                 pdfEl.src = API + '/sessions/' + encodeURIComponent(_sessionFilesSessionId) + '/file-raw?path=' + encodeURIComponent(relPath);
-                pdfEl.style.display = 'block';
             }
             return;
         }
 
         const r = await fetch(API + '/sessions/' + encodeURIComponent(_sessionFilesSessionId) + '/file-content?path=' + encodeURIComponent(relPath));
         const j = await r.json();
+        if (seq !== _previewSeq) return;
         if (loadingEl) loadingEl.style.display = 'none';
         if (j.code === 0) {
             const kind = j.data && j.data.kind;
@@ -3430,11 +3454,15 @@ async function previewSessionFile(relPath) {
             bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', tocId: 'sessionFilePreviewToc', btnId: 'sessionFilePreviewModeBtn', raw: '无法预览: ' + (j.message || '未知错误') });
         }
     } catch (e) {
+        if (seq !== _previewSeq) return;
+        if (loadingEl) loadingEl.style.display = 'none';
         bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', tocId: 'sessionFilePreviewToc', btnId: 'sessionFilePreviewModeBtn', raw: '预览失败: ' + e.message });
     }
 }
 
 function closeSessionFilePreview() {
+    if (_previewLoadTimer) { clearTimeout(_previewLoadTimer); _previewLoadTimer = null; }
+    _previewSeq++; // 使进行中的预览异步回调作废
     document.getElementById('sessionFilePreviewModal').classList.remove('show');
 }
 
