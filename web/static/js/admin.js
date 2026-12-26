@@ -2053,6 +2053,10 @@ function closeTopModal() {
 
 // Close modal on ESC
 document.addEventListener('keydown', function(e) {
+    // 输入法组合中（如中文拼音候选）的 Enter/ESC 由 IME 消费，不应触发弹窗关闭或提交，
+    // 否则输入中文时回车选词/ESC 取消候选会误关弹窗、误保存。
+    if (e.isComposing || e.keyCode === 229) return;
+
     if (e.key === 'Escape') {
         closeTopModal();
     }
