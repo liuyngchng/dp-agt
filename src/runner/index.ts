@@ -290,13 +290,14 @@ app.get('/session/:session_id/file-content', (req: Request, res: Response) => {
     return;
   }
   // docx/doc：runner 无 doc-util 调用能力，由控制面拉回字节后统一转换
-  if (kind === 'docx') {
+  // pdf：预览统一走控制面 /file-raw，此处不再处理
+  if (kind === 'docx' || kind === 'pdf') {
     res.status(415).json({ code: 1001, message: '该文件类型不支持预览' });
     return;
   }
-  if (kind === 'image' || kind === 'pdf') {
+  if (kind === 'image') {
     const ext = base.slice(base.lastIndexOf('.') + 1).toLowerCase();
-    const mime = kind === 'pdf' ? 'application/pdf' : (IMAGE_MIME[ext] || 'application/octet-stream');
+    const mime = IMAGE_MIME[ext] || 'application/octet-stream';
     const buf = readFileSync(fullPath);
     res.json({ code: 0, data: { path: relPath, size: st.size, kind, mime, content: `data:${mime};base64,${buf.toString('base64')}` } });
     return;

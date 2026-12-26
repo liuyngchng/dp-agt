@@ -1304,22 +1304,38 @@ function togglePromptView() {
 async function enterPromptEdit() {
     const file = _promptEditState.file;
     if (!file) return toast('未定位到文件', 'error');
+    // 先切到编辑态并显示加载中，避免 fetch 期间界面无反馈
+    _promptEditState.viewMode = 'source';
+    _promptEditState.editing = true;
+    _applyPromptView();
+    const editor = document.getElementById('promptPreviewEditor');
+    if (editor) editor.value = '';
+    if (editor) editor.disabled = true;
+    document.getElementById('promptPreviewEditHint').innerHTML = '<span style="color:#888;"><i class="fas fa-spinner fa-spin"></i> 加载中...</span>';
     try {
         const res = await fetch(API + '/prompt-file?file=' + encodeURIComponent(file));
         const json = await res.json();
         if (json.code !== 0) {
             toast(json.message || '读取失败', 'error');
+            // 回到渲染态
+            _promptEditState.viewMode = 'render';
+            _promptEditState.editing = false;
+            _applyPromptView();
             return;
         }
         _promptEditState.baseHash = json.data.hash || '';
         _promptEditState.original = json.data.content || '';
-        document.getElementById('promptPreviewEditor').value = json.data.content || '';
-        _promptEditState.viewMode = 'source';
-        _promptEditState.editing = true;
-        _applyPromptView();
-        document.getElementById('promptPreviewEditor').focus();
+        if (editor) editor.value = json.data.content || '';
+        if (editor) editor.disabled = false;
+        if (editor) editor.focus();
+        document.getElementById('promptPreviewEditHint').innerHTML = '<span style="color:#888;font-size:0.78rem;">保存即写回磁盘，下一个新任务生效；多人同时修改会做冲突检测。</span>';
     } catch (err) {
         toast('读取失败: ' + err.message, 'error');
+        // fetch 失败：恢复渲染态，解除 textarea 禁用，避免停留在空白编辑态
+        _promptEditState.viewMode = 'render';
+        _promptEditState.editing = false;
+        if (editor) editor.disabled = false;
+        _applyPromptView();
     }
 }
 
@@ -1769,6 +1785,12 @@ bindFileLabel('memoryFileInput', 'memoryFileName');
 
 // ==== Utilities ====
 function escHtml(s) { if (!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// 统一加载态：居中菊花 + 「加载中...」。color 用于适配深/浅背景，缺省蓝色。
+function spinnerHtml(color) {
+    return '<div style="display:flex;align-items:center;justify-content:center;gap:10px;padding:48px;color:#8899aa;">'
+        + '<i class="fas fa-spinner fa-spin" style="font-size:1.5rem;color:' + (color || '#4b6cb7') + ';"></i>加载中...</div>';
+}
 
 // ==== Markdown 渲染预览 ====
 // 将 markdown 文本安全渲染为 HTML（marked 解析 + highlight.js 代码着色 + DOMPurify 消毒）。
@@ -3432,14 +3454,6 @@ async function previewSessionFile(relPath) {
                     imageEl.innerHTML = '<img src="' + escHtml(j.data.content || '') + '" alt="' + escHtml(relPath) + '" style="max-width:100%;max-height:none;background:repeating-conic-gradient(#f0f0f0 0 25%, #fff 0 50%) 0 0/20px 20px;border-radius:6px;">';
                     imageEl.style.display = 'block';
                 }
-            } else if (kind === 'pdf') {
-                // PDF：用 iframe 内嵌浏览器 PDF 查看器
-                contentEl.style.display = 'none';
-                if (modeBtn) modeBtn.style.display = 'none';
-                if (pdfEl) {
-                    pdfEl.src = j.data.content || '';
-                    pdfEl.style.display = 'block';
-                }
             } else {
                 // 文本类（含 .md）：渲染/源码切换沿用 bindMdMode
                 if (modeBtn) modeBtn.style.display = '';
@@ -3520,7 +3534,7 @@ async function openChat(sessionId) {
     document.getElementById('chatModal').classList.add('show');
     document.getElementById('chatInput').focus();
 
-    chatSet('<span style="color:#6a9955;"># 加载历史消息...</span>');
+    chatSet(spinnerHtml('#4ec9b0'));
 
     try {
         const url = API + '/sessions/' + encodeURIComponent(sessionId) + '/messages';
@@ -3856,11 +3870,11 @@ async function viewSession(sessionId, taskId, taskStatus) {
     _streamCount = 0;
 
     document.getElementById('streamModalTitle').innerHTML = '<i class="fas fa-comments"></i> 会话记录 <span style="font-weight:400;font-size:0.8rem;color:#888;">' + escHtml(sessionId) + '</span>';
-    document.getElementById('streamStatus').innerHTML = '<span style="color:#4b6cb7;">加载中...</span>';
+    document.getElementById('streamStatus').innerHTML = '<span style="color:#4b6cb7;"><i class="fas fa-spinner fa-spin"></i> 加载中...</span>';
     /* merged into title */
 
     const container = document.getElementById('streamMessages');
-    container.textContent = '加载中...';
+    container.innerHTML = spinnerHtml('#4b6cb7');
     document.getElementById('streamModal').classList.add('show');
 
     const active = ['pending', 'processing'].includes(taskStatus);
