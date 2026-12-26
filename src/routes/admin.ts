@@ -921,6 +921,93 @@ export function createAdminRouter(cfg: Config): Router {
     }
   });
 
+  /** 以原始二进制流返回可预览 PDF（原生 .pdf 或 .doc/.docx 经 doc-util 转 PDF）。
+   *  供前端 iframe 直接内嵌渲染，避免把 PDF base64 化后塞进 JSON 造成的体积膨胀与 data URL 限制。 */
+  router.get('/admin/sessions/:session_id/file-raw', adminOnlyMiddleware, async (req: Request, res: Response) => {
+    try {
+      const { session_id } = req.params;
+      const relPath = req.query.path as string | undefined;
+      if (!relPath) {
+        res.status(400).json({ code: 1001, message: '缺少 path 参数' });
+        return;
+      }
+
+      const session = sessionsStore.get(session_id);
+      if (!session) {
+        res.status(404).json({ code: 1001, message: '会话不存在' });
+        return;
+      }
+
+      const base = relPath.split('/').pop() || relPath;
+      const ext = extOf(base);
+      const kind = previewKindForName(base);
+
+      // 仅处理可渲染为 PDF 的类型：原生 .pdf，或 .doc/.docx（经 doc-util 转换）
+      const isWord = ext === 'doc' || ext === 'docx';
+      const isPdf = kind === 'pdf';
+      if (!isWord && !isPdf) {
+        res.status(415).json({ code: 1001, message: '该文件类型不支持原始 PDF 预览' });
+        return;
+      }
+
+      // 拉取原始文件字节（本机直读，远端经 runner file-download）
+      let fileBuf: Buffer;
+      const runnerAddr = resolveSessionRunnerAddr(session);
+      if (runnerAddr) {
+        fileBuf = await downloadFromRunner(
+          runnerAddr,
+          `/session/${encodeURIComponent(session.session_id)}/file-download?path=${encodeURIComponent(relPath)}`,
+        );
+      } else {
+        const workDir = sessionWorkDir(cfg, session.session_id);
+        const fullPath = join(workDir, relPath);
+        if (!fullPath.startsWith(workDir + sep) && fullPath !== workDir) {
+          res.status(403).json({ code: 1001, message: '路径非法' });
+          return;
+        }
+        if (!existsSync(fullPath) || lstatSync(fullPath).isDirectory()) {
+          res.status(404).json({ code: 1001, message: '文件不存在' });
+          return;
+        }
+        const st = lstatSync(fullPath);
+        if (st.size > PREVIEW_MAX_BYTES) {
+          res.status(413).json({ code: 1001, message: '文件过大，请使用下载' });
+          return;
+        }
+        fileBuf = readFileSync(fullPath);
+      }
+
+      // Word 文档 → 转 PDF；原生 PDF 直接下发
+      let pdfBuf: Buffer;
+      let engine: string;
+      if (isWord) {
+        const docUtilUrl = promptConfigStore.getPlain('doc.doc_util_url');
+        if (!docUtilUrl) {
+          res.status(400).json({ code: 1001, message: '未配置 doc.doc_util_url，无法在线预览 Word 文档' });
+          return;
+        }
+        pdfBuf = await convertViaDocUtil(fileBuf, base, docUtilUrl, '/convert/pdf', 'application/pdf');
+        engine = 'libreoffice';
+      } else {
+        pdfBuf = fileBuf;
+        engine = 'direct';
+      }
+
+      log.info({ engine, session_id: session.session_id, path: relPath, src_size: fileBuf.length, pdf_size: pdfBuf.length }, 'file_preview_engine');
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(base.replace(/\.(doc|docx)$/i, '.pdf'))}`);
+      res.setHeader('Content-Length', pdfBuf.length);
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(pdfBuf);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      log.warn({ error: msg, session_id: req.params.session_id, path: req.query.path }, 'file_raw_preview_failed');
+      if (!res.headersSent) res.status(502).json({ code: 1001, message: '预览失败: ' + msg });
+      else res.end();
+    }
+  });
+
   /** 返回 ONLYOFFICE 功能是否已启用（供前端判断 docx/xlsx/pptx 预览策略） */
   router.get('/admin/onlyoffice-status', adminOnlyMiddleware, (_req: Request, res: Response) => {
     const jwtSecret = process.env.ONLYOFFICE_JWT_SECRET || '';

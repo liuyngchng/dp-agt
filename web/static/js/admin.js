@@ -3376,6 +3376,20 @@ async function previewSessionFile(relPath) {
             return;
         }
 
+        // PDF / Word（doc/docx）：后端 file-raw 直接返回 PDF 二进制，iframe 原生渲染，
+        // 不走 base64 塞 JSON 的旧路径，避免大文档预览空白。
+        const _ext = relPath.slice(relPath.lastIndexOf('.') + 1).toLowerCase();
+        if (_ext === 'pdf' || _ext === 'doc' || _ext === 'docx') {
+            if (loadingEl) loadingEl.style.display = 'none';
+            contentEl.style.display = 'none';
+            if (modeBtn) modeBtn.style.display = 'none';
+            if (pdfEl) {
+                pdfEl.src = API + '/sessions/' + encodeURIComponent(_sessionFilesSessionId) + '/file-raw?path=' + encodeURIComponent(relPath);
+                pdfEl.style.display = 'block';
+            }
+            return;
+        }
+
         const r = await fetch(API + '/sessions/' + encodeURIComponent(_sessionFilesSessionId) + '/file-content?path=' + encodeURIComponent(relPath));
         const j = await r.json();
         if (loadingEl) loadingEl.style.display = 'none';
