@@ -437,16 +437,14 @@
                         <div id="sessionFilePreviewImage" style="flex:1;min-height:0;overflow:auto;margin-top:16px;text-align:center;display:none;"></div>
                         <div id="sessionFilePreviewPdf" style="flex:1;min-height:0;margin-top:16px;display:none;flex-direction:column;overflow:hidden;">
                             <div id="pdfToolbar" style="display:flex;align-items:center;gap:6px;padding:8px 12px;background:#f8f9fb;border:1px solid #e8eaed;border-bottom:none;border-radius:8px 8px 0 0;flex-shrink:0;">
-                                <button id="pdfPrev" class="cfg-btn-sm" title="上一页"><i class="fas fa-chevron-left"></i></button>
-                                <span id="pdfPageInfo" style="font-size:0.82rem;color:#555;min-width:56px;text-align:center;">- / -</span>
-                                <button id="pdfNext" class="cfg-btn-sm" title="下一页"><i class="fas fa-chevron-right"></i></button>
-                                <span style="flex:1;"></span>
                                 <button id="pdfZoomOut" class="cfg-btn-sm" title="缩小"><i class="fas fa-search-minus"></i></button>
                                 <span id="pdfZoomLabel" style="font-size:0.82rem;color:#555;min-width:44px;text-align:center;">100%</span>
                                 <button id="pdfZoomIn" class="cfg-btn-sm" title="放大"><i class="fas fa-search-plus"></i></button>
+                                <span style="flex:1;"></span>
+                                <span id="pdfPageInfo" style="font-size:0.82rem;color:#555;">共 0 页</span>
                             </div>
-                            <div id="pdfCanvasWrap" style="flex:1;overflow:auto;background:#525659;border:1px solid #e8eaed;border-top:none;border-radius:0 0 8px 8px;display:flex;justify-content:center;">
-                                <canvas id="pdfCanvas" style="margin:16px auto;box-shadow:0 2px 16px rgba(0,0,0,0.35);"></canvas>
+                            <div id="pdfCanvasWrap" style="flex:1;overflow:auto;background:#525659;border:1px solid #e8eaed;border-top:none;border-radius:0 0 8px 8px;">
+                                <div id="pdfPages" style="display:flex;flex-direction:column;align-items:center;gap:16px;padding:16px;"></div>
                             </div>
                         </div>
                         <iframe id="sessionFilePreviewOnlyOffice" style="flex:1;min-height:0;margin-top:16px;border:none;border-radius:8px;background:#fff;width:100%;display:none;"></iframe>
