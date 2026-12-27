@@ -91,7 +91,7 @@ log.info('store_ready');
 
 // 扫描 prompts/ 目录，同步 agent_interfaces 到 DB
 const promptFiles = rescanPromptsDir();
-syncInterfacesFromPrompts(promptFiles.map(pf => ({ filename: pf.filename, path: pf.path, name: pf.name })));
+syncInterfacesFromPrompts(promptFiles.map(pf => ({ filename: pf.filename, path: pf.path, name: pf.name, mtimeMs: pf.mtimeMs })));
 log.info({ count: promptFiles.length, paths: promptFiles.map(pf => pf.path) }, 'interfaces_synced_from_prompts');
 
 // 初始化 runner 调度器（无远端 runner 配置时退化为本进程执行）

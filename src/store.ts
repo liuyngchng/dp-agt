@@ -253,28 +253,30 @@ export function getDb(): Database.Database {
 }
 
 // ── seed: 从 prompts/ 目录自动发现 agent_interfaces ──
-export function syncInterfacesFromPrompts(promptFiles: Array<{ filename: string; path: string; name: string }>): void {
-  const existingPaths = new Set(
-    (db.prepare('SELECT path FROM agent_interfaces').all() as Array<{ path: string }>).map(r => r.path)
-  );
-  const now = nowReadable();
-  const ts = nowTs();
+export function syncInterfacesFromPrompts(promptFiles: Array<{ filename: string; path: string; name: string; mtimeMs: number }>): void {
+  const existingRows = db.prepare('SELECT path, name, updated_ts FROM agent_interfaces').all() as Array<{ path: string; name: string; updated_ts: number | null }>;
+  const existingByName = new Map(existingRows.map(r => [r.path, r]));
 
   for (const pf of promptFiles) {
-    if (existingPaths.has(pf.path)) {
-      // 已有则更新 name
-      db.prepare('UPDATE agent_interfaces SET name = ?, updated_at = ?, updated_ts = ? WHERE path = ?')
-        .run(pf.name, now, ts, pf.path);
+    const prev = existingByName.get(pf.path);
+    if (prev !== undefined) {
+      // 「更新时间」以文件系统 mtime 为准（与用户下载后在电脑上看到的一致）。
+      // 只有 mtime 或 name 真正变化才更新，避免每次启动/扫描误刷所有路径。
+      const mtimeChanged = prev.updated_ts !== pf.mtimeMs;
+      if (prev.name !== pf.name || mtimeChanged) {
+        db.prepare('UPDATE agent_interfaces SET name = ?, updated_at = ?, updated_ts = ? WHERE path = ?')
+          .run(pf.name, fmtLocalTs(pf.mtimeMs), pf.mtimeMs, pf.path);
+      }
     } else {
       db.prepare(
         'INSERT INTO agent_interfaces (id, name, path, prompt, created_at, updated_at, created_ts, updated_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-      ).run(uuid(), pf.name, pf.path, '', now, now, ts, ts);
+      ).run(uuid(), pf.name, pf.path, '', fmtLocalTs(pf.mtimeMs), fmtLocalTs(pf.mtimeMs), pf.mtimeMs, pf.mtimeMs);
     }
   }
 
   // 删除磁盘上已经不存在的路径
   const diskPaths = new Set(promptFiles.map(pf => pf.path));
-  for (const ep of existingPaths) {
+  for (const ep of existingByName.keys()) {
     if (!diskPaths.has(ep)) {
       db.prepare('DELETE FROM agent_interfaces WHERE path = ?').run(ep);
     }

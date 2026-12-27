@@ -21,6 +21,7 @@ export interface PromptFile {
   path: string;        // 访问路径，如 doc/classify
   name: string;        // 从文件中提取的标题（第一行 #），否则用 filename
   content: string | null;
+  mtimeMs: number;     // 文件系统修改时间（Unix 毫秒时间戳），页面「更新时间」以此为准
 }
 
 const PROMPT_MAP = new Map<string, PromptFile>();
@@ -61,7 +62,7 @@ export function rescanPromptsDir(): PromptFile[] {
             if (m) name = m[1].trim();
           } catch { /* skip */ }
 
-          const pf: PromptFile = { filename: rel, path: relPath, name, content };
+          const pf: PromptFile = { filename: rel, path: relPath, name, content, mtimeMs: st.mtimeMs };
           PROMPT_MAP.set(relPath, pf);
           results.push(pf);
         }

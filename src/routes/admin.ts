@@ -1908,7 +1908,7 @@ export function createAdminRouter(cfg: Config): Router {
   /** 回滚后刷新内存缓存与 DB 路径映射，并记录版本快照。 */
   function afterPromptWrite(changedFiles: string[], source: 'upload' | 'rollback', batchId: string | null, batchLabel: string | null, cu: { uname?: string | null } | undefined, ip: string): void {
     const pfs = rescanPromptsDir();
-    syncInterfacesFromPrompts(pfs.map(pf => ({ filename: pf.filename, path: pf.path, name: pf.name })));
+    syncInterfacesFromPrompts(pfs.map(pf => ({ filename: pf.filename, path: pf.path, name: pf.name, mtimeMs: pf.mtimeMs })));
     for (const rel of changedFiles) {
       const cur = (() => {
         const promptsDir = resolve(process.cwd(), 'prompts');
@@ -2199,7 +2199,7 @@ export function createAdminRouter(cfg: Config): Router {
 
     // 刷新内存缓存 + 同步 DB 标题（文件内容与标题若变了，下一任务立即生效）
     const pfs = rescanPromptsDir();
-    syncInterfacesFromPrompts(pfs.map(pf => ({ filename: pf.filename, path: pf.path, name: pf.name })));
+    syncInterfacesFromPrompts(pfs.map(pf => ({ filename: pf.filename, path: pf.path, name: pf.name, mtimeMs: pf.mtimeMs })));
 
     const cu = getCurrentUser(req);
     const ip = clientIp(req);
@@ -2940,7 +2940,7 @@ export function createAdminRouter(cfg: Config): Router {
   // 刷新提示词内存缓存：重新扫描 prompts/ 并同步访问路径表，用于异常情况下的兜底
   router.post('/admin/cache/prompt-refresh', (_req: Request, res: Response) => {
     const pfs = rescanPromptsDir();
-    syncInterfacesFromPrompts(pfs.map(pf => ({ filename: pf.filename, path: pf.path, name: pf.name })));
+    syncInterfacesFromPrompts(pfs.map(pf => ({ filename: pf.filename, path: pf.path, name: pf.name, mtimeMs: pf.mtimeMs })));
     const cu = getCurrentUser(_req);
     log.info({ by: cu?.uname, from_ip: clientIp(_req), count: pfs.length }, 'prompt_cache_refreshed');
     res.json({ code: 0, data: { count: pfs.length }, message: '提示词缓存已刷新' });
