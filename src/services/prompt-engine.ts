@@ -22,6 +22,7 @@ export interface PromptFile {
   name: string;        // 从文件中提取的标题（第一行 #），否则用 filename
   content: string | null;
   mtimeMs: number;     // 文件系统修改时间（Unix 毫秒时间戳），页面「更新时间」以此为准
+  absPath: string;     // 磁盘绝对路径，用于缓存命中时对比 mtime 检测磁盘变更（内部字段）
 }
 
 const PROMPT_MAP = new Map<string, PromptFile>();
@@ -62,7 +63,7 @@ export function rescanPromptsDir(): PromptFile[] {
             if (m) name = m[1].trim();
           } catch { /* skip */ }
 
-          const pf: PromptFile = { filename: rel, path: relPath, name, content, mtimeMs: st.mtimeMs };
+          const pf: PromptFile = { filename: rel, path: relPath, name, content, mtimeMs: st.mtimeMs, absPath: full };
           PROMPT_MAP.set(relPath, pf);
           results.push(pf);
         }
@@ -75,25 +76,56 @@ export function rescanPromptsDir(): PromptFile[] {
   return results;
 }
 
-/** 从 prompts/ 目录读取指定 path 对应的提示词 */
-export function loadPromptFromDisk(path: string): string | null {
-  // 先从已扫描的 map 中取
-  const pf = PROMPT_MAP.get(path);
-  if (pf && pf.content !== null) return pf.content;
-
-  // 兜底：path 如 "doc/classify" → 文件 "prompts/doc/classify.md"
+/** 从磁盘重新读取单个提示词文件，更新缓存并返回最新 PromptFile（磁盘变更时兜底同步） */
+function reloadPromptFileFromDisk(path: string): PromptFile | null {
   const filename = path + '.md';
   const dirs = [
     resolve(process.cwd(), 'prompts'),
     resolve(process.cwd(), 'dist', 'prompts'),
   ];
   for (const dir of dirs) {
-    const p = join(dir, filename);
-    if (existsSync(p)) {
-      try { return readFileSync(p, 'utf8'); } catch { /* */ }
-    }
+    const full = join(dir, filename);
+    if (!existsSync(full)) continue;
+    try {
+      const st = statSync(full);
+      const content = readFileSync(full, 'utf8');
+      let name = path.split('/').pop() || path;
+      const m = content.match(/^#\s+(.+)/m);
+      if (m) name = m[1].trim();
+      const pf: PromptFile = {
+        filename,
+        path,
+        name,
+        content,
+        mtimeMs: st.mtimeMs,
+        absPath: full,
+      };
+      PROMPT_MAP.set(path, pf);
+      return pf;
+    } catch { /* 读取失败继续尝试下一个目录 */ }
   }
   return null;
+}
+
+/** 从 prompts/ 目录读取指定 path 对应的提示词 */
+export function loadPromptFromDisk(path: string): string | null {
+  // 先从已扫描的 map 中取
+  const pf = PROMPT_MAP.get(path);
+  if (pf) {
+    // mtime 对比：磁盘文件比缓存新（如绕过界面直接改文件）时，重新读磁盘同步缓存
+    try {
+      const st = statSync(pf.absPath);
+      if (st.mtimeMs === pf.mtimeMs && pf.content !== null) {
+        return pf.content;
+      }
+    } catch { /* 文件可能被删除，继续走重读兜底 */ }
+    // 磁盘有变更（mtime 变化或缓存内容缺失），重新读取
+    const fresh = reloadPromptFileFromDisk(path);
+    if (fresh) return fresh.content;
+  }
+
+  // 兜底：path 如 "doc/classify" → 文件 "prompts/doc/classify.md"
+  return reloadPromptFileFromDisk(path)?.content ?? null;
 }
 
 /** 获取所有已发现的 path 列表 */
