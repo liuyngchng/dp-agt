@@ -3312,6 +3312,95 @@ let _previewLoadTimer = null;
 // 预览请求序号：每次打开预览自增，旧请求的异步回调据此判断是否已过期
 let _previewSeq = 0;
 
+// PDF.js 渲染状态（自定义 PDF 查看器，替代浏览器原生 iframe 工具栏）
+let _pdfjs = null;          // pdfjs 模块（懒加载）
+let _pdfDoc = null;         // 当前 PDF 文档
+let _pdfPage = 1;           // 当前页码
+let _pdfScale = 1.0;        // 当前缩放比例
+let _pdfRenderTask = null;   // 进行中的渲染任务（快速切页时取消）
+
+// 懒加载 pdf.js 模块（避免每个非 PDF 预览都加载 2MB 资源）
+async function _loadPdfjs() {
+    if (_pdfjs) return _pdfjs;
+    const mod = await import('/static/lib/pdfjs/pdf.min.mjs');
+    mod.GlobalWorkerOptions.workerSrc = '/static/lib/pdfjs/pdf.worker.min.mjs';
+    _pdfjs = mod;
+    return _pdfjs;
+}
+
+// 渲染指定页码到 canvas
+async function _renderPdfPage(num) {
+    if (!_pdfDoc) return;
+    if (_pdfRenderTask) { _pdfRenderTask.cancel(); _pdfRenderTask = null; }
+    const page = await _pdfDoc.getPage(num);
+    const canvas = document.getElementById('pdfCanvas');
+    const wrap = document.getElementById('pdfCanvasWrap');
+    if (!canvas || !wrap) return;
+    const viewport = page.getViewport({ scale: _pdfScale });
+    // 设备像素比缩放，保证高分屏清晰
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.floor(viewport.width * dpr);
+    canvas.height = Math.floor(viewport.height * dpr);
+    canvas.style.width = Math.floor(viewport.width) + 'px';
+    canvas.style.height = Math.floor(viewport.height) + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    _pdfRenderTask = page.render({ canvasContext: ctx, viewport });
+    await _pdfRenderTask.promise;
+    _pdfRenderTask = null;
+    _pdfPage = num;
+    document.getElementById('pdfPageInfo').textContent = num + ' / ' + _pdfDoc.numPages;
+}
+
+// 从后端拉取 PDF 二进制并用 pdf.js 渲染
+async function _renderPdfFromUrl(url, seq) {
+    const pdfjs = await _loadPdfjs();
+    if (seq !== _previewSeq) return; // 已被新预览替代
+    const resp = await fetch(url);
+    if (seq !== _previewSeq) return;
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const buf = await resp.arrayBuffer();
+    if (seq !== _previewSeq) return;
+    _pdfDoc = await pdfjs.getDocument({ data: buf }).promise;
+    if (seq !== _previewSeq) return;
+    _pdfPage = 1;
+    _pdfScale = 1.0;
+    document.getElementById('pdfZoomLabel').textContent = '100%';
+    await _renderPdfPage(1);
+    const loadingEl = document.getElementById('sessionFilePreviewLoading');
+    if (loadingEl) loadingEl.style.display = 'none';
+    document.getElementById('sessionFilePreviewPdf').style.display = 'flex';
+}
+
+// 释放 PDF 资源（切换/关闭预览时调用）
+function _resetPdfViewer() {
+    if (_pdfRenderTask) { _pdfRenderTask.cancel(); _pdfRenderTask = null; }
+    if (_pdfDoc) { _pdfDoc.destroy(); _pdfDoc = null; }
+    _pdfPage = 1;
+    _pdfScale = 1.0;
+    const canvas = document.getElementById('pdfCanvas');
+    if (canvas) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+        canvas.width = 0; canvas.height = 0;
+    }
+}
+
+// 绑定 PDF 工具栏事件（页面加载时调用一次）
+function _bindPdfToolbar() {
+    const prev = document.getElementById('pdfPrev');
+    const next = document.getElementById('pdfNext');
+    const zin = document.getElementById('pdfZoomIn');
+    const zout = document.getElementById('pdfZoomOut');
+    if (prev && !prev._bound) {
+        prev._bound = true;
+        prev.addEventListener('click', () => { if (_pdfDoc && _pdfPage > 1) _renderPdfPage(_pdfPage - 1); });
+        next.addEventListener('click', () => { if (_pdfDoc && _pdfPage < _pdfDoc.numPages) _renderPdfPage(_pdfPage + 1); });
+        zin.addEventListener('click', () => { if (!_pdfDoc) return; _pdfScale = Math.min(3.0, _pdfScale + 0.25); document.getElementById('pdfZoomLabel').textContent = Math.round(_pdfScale * 100) + '%'; _renderPdfPage(_pdfPage); });
+        zout.addEventListener('click', () => { if (!_pdfDoc) return; _pdfScale = Math.max(0.25, _pdfScale - 0.25); document.getElementById('pdfZoomLabel').textContent = Math.round(_pdfScale * 100) + '%'; _renderPdfPage(_pdfPage); });
+    }
+}
+
 async function openSessionFiles(sessionId) {
     _sessionFilesSessionId = sessionId;
     document.getElementById('sessionFilesTitle').innerHTML = '<i class="fas fa-folder-open"></i> 工作目录文件';
@@ -3492,12 +3581,13 @@ async function previewSessionFile(relPath) {
     renderEl.style.display = 'none';
     if (imageEl) imageEl.style.display = 'none';
     if (pdfEl) pdfEl.style.display = 'none';
-    if (pdfEl) pdfEl.src = 'about:blank';
-    if (pdfEl) pdfEl.onload = null;
+    _resetPdfViewer();
     if (onlyofficeEl) onlyofficeEl.style.display = 'none';
     if (onlyofficeEl) onlyofficeEl.src = 'about:blank';
     if (onlyofficeEl) onlyofficeEl.onload = null;
     if (modeBtn) modeBtn.style.display = 'none';
+    // 绑定 PDF 工具栏事件（仅首次）
+    _bindPdfToolbar();
     // 加载态：用中性文字占位，避免闪现深色源码框
     if (loadingEl) loadingEl.style.display = 'flex';
     // 若 iframe 一直未 onload（如转换失败/网络异常），超时后兜底展示并隐藏菊花
@@ -3528,16 +3618,20 @@ async function previewSessionFile(relPath) {
             return;
         }
 
-        // PDF / Word（doc/docx）：后端 file-raw 直接返回 PDF 二进制，iframe 原生渲染，
-        // 不走 base64 塞 JSON 的旧路径，避免大文档预览空白。
+        // PDF / Word（doc/docx）：后端 file-raw 直接返回 PDF 二进制，用 pdf.js 自定义渲染，
+        // 去掉浏览器原生 viewer 的打印/下载工具栏。
         const _ext = relPath.slice(relPath.lastIndexOf('.') + 1).toLowerCase();
         if (_ext === 'pdf' || _ext === 'doc' || _ext === 'docx') {
             contentEl.style.display = 'none';
             if (modeBtn) modeBtn.style.display = 'none';
-            if (pdfEl) {
-                pdfEl.style.display = 'none';
-                bindIframeLoading(pdfEl);
-                pdfEl.src = API + '/sessions/' + encodeURIComponent(_sessionFilesSessionId) + '/file-raw?path=' + encodeURIComponent(relPath);
+            const rawUrl = API + '/sessions/' + encodeURIComponent(_sessionFilesSessionId) + '/file-raw?path=' + encodeURIComponent(relPath);
+            try {
+                await _renderPdfFromUrl(rawUrl, seq);
+            } catch (e) {
+                if (seq !== _previewSeq) return;
+                if (loadingEl) loadingEl.style.display = 'none';
+                if (modeBtn) modeBtn.style.display = '';
+                bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', tocId: 'sessionFilePreviewToc', btnId: 'sessionFilePreviewModeBtn', raw: '预览失败: ' + e.message });
             }
             return;
         }
@@ -3584,6 +3678,7 @@ async function previewSessionFile(relPath) {
 function closeSessionFilePreview() {
     if (_previewLoadTimer) { clearTimeout(_previewLoadTimer); _previewLoadTimer = null; }
     _previewSeq++; // 使进行中的预览异步回调作废
+    _resetPdfViewer();
     document.getElementById('sessionFilePreviewModal').classList.remove('show');
 }
 
