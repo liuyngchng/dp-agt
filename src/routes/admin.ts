@@ -564,6 +564,49 @@ export function createAdminRouter(cfg: Config): Router {
     res.json({ code: 1001, message: '未找到可取消的任务' });
   });
 
+  // 重跑任务（复用原 path + request_body，会话策略可选）—— 仅管理员
+  router.post('/admin/tasks/:task_id/rerun', adminOnlyMiddleware, (req: Request, res: Response) => {
+    const { task_id } = req.params;
+    const from_ip = clientIp(req);
+    const cu = getCurrentUser(req);
+    const task = taskLogsStore.get(task_id);
+
+    // reuse_session 为 true 时沿用原会话（复用上下文）；false（默认）时强制新建会话
+    const reuseSession = (req.body as { reuse_session?: boolean } | undefined)?.reuse_session === true;
+
+    if (!task) {
+      log.warn({ by: cu?.uname, from_ip: from_ip, task_id }, 'admin_rerun_task_not_found');
+      res.status(404).json({ code: 1001, message: '任务不存在' });
+      return;
+    }
+
+    if (!task.request_body) {
+      log.warn({ by: cu?.uname, from_ip: from_ip, task_id }, 'admin_rerun_task_no_body');
+      res.status(400).json({ code: 1001, message: '原任务缺少请求体，无法重跑' });
+      return;
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(task.request_body) as Record<string, unknown>;
+    } catch {
+      log.warn({ by: cu?.uname, from_ip: from_ip, task_id }, 'admin_rerun_task_bad_body');
+      res.status(400).json({ code: 1001, message: '原任务请求体解析失败，无法重跑' });
+      return;
+    }
+
+    // forceNewSession 仅在「不复用会话」时启用；复用则走正常 session_key 提取，若原会话仍 active 会续接
+    const result = submitTask(task.path || '', body, cfg, { forceNewSession: !reuseSession });
+
+    if (result.status >= 400) {
+      log.warn({ by: cu?.uname, from_ip: from_ip, task_id, path: task.path, reuseSession, response: result.body }, 'admin_rerun_task_rejected');
+    } else {
+      log.info({ by: cu?.uname, from_ip: from_ip, task_id, new_task_id: result.body.task_id, path: task.path, reuseSession }, 'admin_rerun_task_enqueued');
+    }
+
+    res.status(result.status).json(result.body);
+  });
+
   // ---- 会话记录（SDK 原生对话） ----
 
   // GET 一次性拉取（兼容已结束的任务）

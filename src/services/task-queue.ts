@@ -528,10 +528,11 @@ function recoverOrphanedTasks(): void {
   if (pending.length > 0) pump().catch(() => {});
 }
 
-export function enqueue(iface: AgentInterface, body: ProcessRequest): { task_id: string } {
+export function enqueue(iface: AgentInterface, body: ProcessRequest, options?: { forceNewSession?: boolean }): { task_id: string } {
   const taskId = uuid();
   const now = nowLocal();
-  const sessionKey = extractFieldValue(body, currentSessionKeyPath());
+  // forceNewSession：重跑等场景下强制 sessionKey = null，使任务新建会话、不复用旧上下文
+  const sessionKey = options?.forceNewSession ? null : extractFieldValue(body, currentSessionKeyPath());
   const title = extractFieldValue(body, currentDisplayFieldPath());
 
   const logEntry: TaskLog = {

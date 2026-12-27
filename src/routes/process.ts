@@ -9,7 +9,7 @@ import type { Config } from '../config.js';
 const log = getLogger();
 
 /** 通用任务提交逻辑：校验接口、队列上限，然后入队。模拟操作和对外接口都走这一套。 */
-export function submitTask(interfacePath: string, body: Record<string, unknown>, cfg: Config): {
+export function submitTask(interfacePath: string, body: Record<string, unknown>, cfg: Config, options?: { forceNewSession?: boolean }): {
   status: number;
   body: Record<string, unknown>;
 } {
@@ -36,7 +36,7 @@ export function submitTask(interfacePath: string, body: Record<string, unknown>,
   }
 
   // 入队
-  const { task_id } = enqueue(iface, body as ProcessRequest);
+  const { task_id } = enqueue(iface, body as ProcessRequest, options);
   const resp = buildResponse(0, 'success', task_id);
   taskLogsStore.updateResult(task_id, { request_response: JSON.stringify(resp) });
   return { status: 200, body: resp };

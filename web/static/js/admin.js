@@ -1673,15 +1673,23 @@ function renderTasksPage(list) {
         // 停止按钮：仅管理员、且任务处于排队中/处理中时可用
         const canStop = _isAdmin && (t.status === 'pending' || t.status === 'processing');
         const stopBtn = canStop
-            ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-danger" onclick="event.stopPropagation();stopTask('${taskId}', '${escHtml(t.status || '')}')" title="停止任务" style="margin-left:4px;"><i class="fas fa-stop"></i></button>`
+            ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-danger" onclick="event.stopPropagation();stopTask('${taskId}', '${escHtml(t.status || '')}')" title="停止任务"><i class="fas fa-stop"></i></button>`
+            : '';
+        // 重跑按钮：仅管理员可见，仅已完成/失败/取消的任务可重跑（运行中的任务不允许）
+        const canRerun = _isAdmin && t.status !== 'pending' && t.status !== 'processing';
+        const rerunBtn = canRerun
+            ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="event.stopPropagation();rerunTask('${taskId}', '${escHtml(t.path || '')}')" title="重跑任务"><i class="fas fa-redo"></i></button>`
             : '';
         // 工作目录：仅管理员可见（同 stopBtn），只要有 session_id 就能看，不受会话是否关闭限制（文件保留到 retention 清理）
         const filesBtn = (_isAdmin && hasSession)
-            ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="event.stopPropagation();openSessionFiles('${escHtml(t.session_id)}')" title="工作目录" style="margin-left:4px;"><i class="fas fa-folder-open"></i></button>`
+            ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="event.stopPropagation();openSessionFiles('${escHtml(t.session_id)}')" title="工作目录"><i class="fas fa-folder-open"></i></button>`
             : '';
+        // 完成时间列：仅显示时间（按钮放在扩展行，左对齐到本列）
         const titleCell = showTitle
             ? `<td class="col-title"><span title="${escHtml(title)}" onclick="toggleRowDetail('${rid}')" style="cursor:pointer;color:#4b6cb7;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:4px;">${titleDisplay}</span></td>`
             : '';
+        // 扩展行：前面信息列合并，操作按钮跨「完成时间」+「跟踪」两列均匀分布
+        const infoCols = showTitle ? 4 : 3;
         return `<tr class="main-row">
             <td class="col-seq">${no}</td>
             ${titleCell}
@@ -1693,12 +1701,18 @@ function renderTasksPage(list) {
         </tr>
         <tr class="row-detail" id="${rid}" style="display:none;">
             <td class="col-seq"></td>
-            <td colspan="${colCount - 1}" style="padding:4px 12px 8px;font-size:0.82rem;color:#555;user-select:text;">
+            <td colspan="${infoCols}" style="padding:4px 12px 8px;font-size:0.82rem;color:#555;user-select:text;">
                 <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
                     <span><span class="audit-info-label">Task ID:</span> ${taskId}</span>
                     <span><span class="audit-info-label">创建时间:</span> ${fmtTs(t.created_at)}</span>
                     <span><span class="audit-info-label">执行节点:</span> ${escHtml(t.runner_name || '本机')}</span>
-                    <span style="margin-left:auto;">${stopBtn}${filesBtn}</span>
+                </div>
+            </td>
+            <td colspan="2" style="padding:4px 12px 8px;">
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;align-items:center;">
+                    <span style="justify-self:start;">${stopBtn}</span>
+                    <span style="justify-self:center;">${rerunBtn}</span>
+                    <span style="justify-self:end;">${filesBtn}</span>
                 </div>
             </td>
         </tr>`;
@@ -1726,6 +1740,46 @@ async function stopTask(taskId, status) {
         const json = await res.json();
         if (json.code !== 0) return toast(json.message || '操作失败', 'error');
         toast(json.message || '已提交', 'success');
+        loadTasks(_tasksPage);
+    } catch (e) {
+        toast('请求失败: ' + (e.message || e), 'error');
+    }
+}
+
+async function rerunTask(taskId, path) {
+    // 打开重跑弹窗（不再用 alert/confirm）
+    window._rerunTaskId = taskId;
+    document.getElementById('rerunPath').textContent = path || '-';
+    const name = _ifaceNameMap[path] || '';
+    document.getElementById('rerunName').textContent = name ? '[' + name + ']' : '';
+    const radios = document.getElementsByName('rerunSessionMode');
+    for (const r of radios) {
+        if (r.value === 'new') r.checked = true;
+    }
+    document.getElementById('rerunModal').classList.add('show');
+}
+
+function closeRerunModal() {
+    document.getElementById('rerunModal').classList.remove('show');
+}
+
+async function confirmRerunTask() {
+    const taskId = window._rerunTaskId;
+    if (!taskId) return toast('缺少任务 ID', 'error');
+    const reuseSession = (document.querySelector('input[name="rerunSessionMode"]:checked')?.value === 'reuse');
+    try {
+        const res = await fetch(API + '/tasks/' + encodeURIComponent(taskId) + '/rerun', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reuse_session: reuseSession }),
+        });
+        const json = await res.json();
+        if (json.code !== 0) {
+            toast(json.message || '重跑失败', 'error');
+            return;
+        }
+        closeRerunModal();
+        toast('重跑已提交，新任务 ID：' + (json.task_id || '-'), 'success');
         loadTasks(_tasksPage);
     } catch (e) {
         toast('请求失败: ' + (e.message || e), 'error');
