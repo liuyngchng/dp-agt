@@ -591,6 +591,12 @@ header p {
     overflow: hidden;
     text-overflow: ellipsis;
 }
+.file-tree-mtime {
+    flex-shrink: 0;
+    color: #999;
+    font-size: 0.75rem;
+    white-space: nowrap;
+}
 .file-tree-children {
     margin-left: 20px;
     border-left: 1px dashed #e0e3e8;
@@ -743,18 +749,32 @@ input[type="checkbox"] {
 .result-table tbody tr:hover { background: #f8f9fe; }
 .result-table tbody tr:last-child td { border-bottom: none; }
 
-/* 已配置 Key 表格的“值”列 — 限制宽度，超长省略，悬停看完整内容 */
-.val-cell {
+/* 已配置 Key 表格的“值”列 — 固定列宽，超长省略，悬停看完整内容 */
+th.col-val,
+td.val-cell {
+    width: 240px;
+    min-width: 240px;
     max-width: 240px;
+}
+.val-cell {
     white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
 }
 .val-text {
     display: inline-block;
-    max-width: 200px;
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     vertical-align: middle;
+}
+/* 眼睛图标固定在“值”列右侧，不随文本长短变化而移动 */
+.val-cell .eye-btn {
+    flex-shrink: 0;
+    margin-left: auto;
 }
 
 /* 时间列 — 固定宽度避免翻页时空值跳变，留足 padding 后容纳 YYYY-MM-DD HH:MM:ss */
@@ -1287,6 +1307,65 @@ th.col-seq { text-align: center; }
     word-break: break-word;
 }
 
+/* ---- 会话记录 / 会话终端 折叠展示（暗色终端） ---- */
+.smsg { margin-bottom: 14px; }
+.smsg-head { font-weight: 600; margin-bottom: 6px; }
+.smsg-head-user { color: #4ec9b0; }
+.smsg-head-ai { color: #569cd6; }
+.smsg-text { white-space: pre-wrap; word-break: break-word; }
+.smsg-dim { color: #8a8a8a; }
+
+.smsg-fold { margin: 6px 0; }
+.smsg-fold > summary {
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+    padding: 2px 0;
+    font-weight: 600;
+}
+.smsg-fold > summary::-webkit-details-marker { display: none; }
+.smsg-fold > summary::before { content: '▶ '; color: #6a9955; margin-right: 2px; }
+.smsg-fold[open] > summary::before { content: '▼ '; }
+
+.smsg-fold-preview {
+    color: #7f7f7f;
+    font-weight: 400;
+    margin-left: 6px;
+    font-size: 0.78rem;
+}
+.smsg-fold-id { color: #6a9955; font-weight: 400; }
+
+.smsg-pre {
+    margin: 6px 0 6px 14px;
+    padding: 8px 12px;
+    background: #2d2d2d;
+    border-left: 2px solid #444;
+    border-radius: 4px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 0.8rem;
+    color: #d4d4d4;
+}
+.smsg-empty { color: #7f7f7f; }
+
+.smsg-tool > summary { color: #d4b04a; }
+.smsg-result > summary { color: #7fae7f; }
+.smsg-thinking > summary { color: #b08fd0; }
+.smsg-request > summary { color: #4ec9b0; }
+
+/* 任务分隔头：复用 session 时，一眼看出新任务从这里开始 */
+.smsg-divider {
+    margin: 18px 0 10px;
+    color: #e0b84a;
+    font-weight: 700;
+    font-size: 0.82rem;
+    letter-spacing: 0.5px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    border-bottom: 1px solid #4a4a2a;
+    padding-bottom: 6px;
+}
+
 /* ---- 日志审查时间线 ---- */
 .audit-info-bar {
     background: #f8f9fb;
@@ -1406,7 +1485,7 @@ th.col-seq { text-align: center; }
     max-height: 300px;
     overflow-y: auto;
 }
-/* ==== 运行监控 ==== */
+/* ==== 运行状态 ==== */
 .col-status {
     width: 80px;
     min-width: 80px;

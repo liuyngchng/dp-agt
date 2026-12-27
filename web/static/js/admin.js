@@ -88,7 +88,7 @@ async function initNav() {
         const defaultEl = sidebar.querySelector('[data-tab="' + defaultTab + '"]');
         if (defaultEl) defaultEl.click();
 
-        // 预加载访问路径→功能名映射（所有登录用户均可访问 /admin/interfaces）
+        // 预加载服务目录→功能名映射（所有登录用户均可访问 /admin/interfaces）
         refreshIfaceNameMap();
     } catch (_) {}
 }
@@ -180,7 +180,7 @@ function closeTaskModal() { document.getElementById('taskModal').classList.remov
 })();
 
 
-// ==== 访问路径 → 功能名 缓存（用于任务/审计表格的访问路径 tooltip） ====
+// ==== 服务目录 tooltip（用于任务/审计表格的服务路径 tooltip） ====
 let _ifaceNameMap = {};
 let _ifaceList = [];
 function _setIfaceNameMap(list) {
@@ -196,7 +196,7 @@ async function refreshIfaceNameMap() {
         _setIfaceNameMap(Array.isArray(json.data) ? json.data : []);
     } catch (_) { /* 加载失败则 tooltip 仅显示路径 */ }
 }
-// 提示词内容变化后，刷新「访问路径」缓存与表格（若当前可见），保证与模板管理一致
+// 提示词内容变化后，刷新「服务目录」缓存与表格（若当前可见），保证与岗位配置一致
 async function refreshIfaceView() {
     await refreshIfaceNameMap();
     const section = document.getElementById('section-paths');
@@ -245,7 +245,7 @@ async function loadInterfaces() {
     list.sort(ifaceOrderCompare);
     const tbody = document.getElementById('ifacesTbody');
     if (list.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#999;padding:24px;">暂无访问路径</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#999;padding:24px;">暂无服务</td></tr>';
         return;
     }
     tbody.innerHTML = list.map((i, idx) => {
@@ -264,7 +264,7 @@ async function loadInterfaces() {
     }).join('');
 }
 
-// 模板管理：横向子 tab 切换
+// 岗位配置：横向子 tab 切换
 function switchInterfaceTab(name) {
     document.querySelectorAll('#section-interfaces .sub-tab').forEach(b => {
         b.classList.toggle('active', b.dataset.subtab === name);
@@ -287,6 +287,7 @@ function switchMemoryTab(name) {
         p.classList.toggle('active', p.id === 'sub-memory-' + name);
     });
     if (name === 'list') loadMemories();
+    else if (name === 'manage') loadMemorySummary();
 }
 
 async function loadMemories() {
@@ -297,6 +298,7 @@ async function loadMemories() {
         const tbody = document.getElementById('memoryTbody');
         if (items.length === 0) {
             tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#999;padding:24px;">暂无记忆文件，请上传业务知识文档</td></tr>';
+            updateMemorySummary(items);
             return;
         }
         tbody.innerHTML = items.map((m, idx) => {
@@ -319,9 +321,32 @@ async function loadMemories() {
                 </td>
             </tr>`;
         }).join('');
+        updateMemorySummary(items);
     } catch (err) {
         document.getElementById('memoryTbody').innerHTML = '<tr><td colspan="5" style="text-align:center;color:#e53e3e;padding:24px;">加载失败: ' + escHtml(err.message) + '</td></tr>';
     }
+}
+
+// 汇总记忆文件数量与总大小，用于「文件管理」面板的清空前提示
+async function loadMemorySummary() {
+    try {
+        const res = await fetch(API + '/memory');
+        const json = await res.json();
+        const items = (json.data && json.data.items) || [];
+        updateMemorySummary(items);
+    } catch (err) {
+        const el = document.getElementById('memorySummary');
+        if (el) el.textContent = '无法获取记忆文件信息';
+    }
+}
+
+function updateMemorySummary(items) {
+    const el = document.getElementById('memorySummary');
+    if (!el) return;
+    const totalSize = items.reduce((s, m) => s + (m.size || 0), 0);
+    el.textContent = items.length === 0
+        ? '当前无记忆文件'
+        : '当前共 ' + items.length + ' 个文件，总大小 ' + fmtSize(totalSize);
 }
 
 function fmtSize(bytes) {
@@ -346,7 +371,7 @@ function fmtDuration(ms) {
     return parts.slice(0, 2).join(' ');
 }
 
-// ==== 运行监控 ====
+// ==== 运行状态 ====
 let _monitorTimer = null;
 
 function startMonitorTimer() {
@@ -730,7 +755,17 @@ async function deleteMemoryFile(filename) {
 }
 
 async function clearAllMemories() {
-    if (!confirm('确定要清空全部记忆文件吗？\n\n此操作不可逆，清空后所有 Agent 任务将无法再读取任何业务知识。建议先确认是否需要保留。')) return;
+    let summary = '';
+    try {
+        const r = await fetch(API + '/memory');
+        const j = await r.json();
+        const items = (j.data && j.data.items) || [];
+        const totalSize = items.reduce((s, m) => s + (m.size || 0), 0);
+        summary = items.length === 0
+            ? '当前无记忆文件。'
+            : '当前共 ' + items.length + ' 个文件，总大小 ' + fmtSize(totalSize) + '。';
+    } catch {}
+    if (!confirm('确定要清空全部记忆文件吗？\n\n' + summary + '\n\n此操作不可逆，清空后所有 Agent 任务将无法再读取任何业务知识。建议先确认是否需要保留。')) return;
     try {
         const res = await fetch(API + '/memory', { method: 'DELETE' });
         const json = await res.json();
@@ -806,7 +841,7 @@ async function copyText(text) {
     return ok;
 }
 
-// ==== 模板管理（CSV / Tar / 预览） ====
+// ==== 岗位配置（CSV / Tar / 预览） ====
 
 // 下载 CSV 模板
 function downloadCsvTemplate() {
@@ -919,7 +954,7 @@ async function loadConfigKeys() {
     } catch {}
 
     let html = '<table class="result-table" style="font-size:0.85rem;">';
-    html += '<thead><tr><th>Key</th><th>值</th><th>说明</th><th class="col-action">操作</th></tr></thead><tbody>';
+    html += '<thead><tr><th>Key</th><th class="col-val">值</th><th>说明</th><th class="col-action">操作</th></tr></thead><tbody>';
     rows.forEach((r, idx) => {
         const key = escHtml(r.key);
         const note = escHtml(r.note || '-');
@@ -1100,10 +1135,13 @@ function renderFileTree(node, path) {
     });
     const files = node.files.slice().sort((a, b) => a.name.localeCompare(b.name));
     files.forEach((f) => {
+        const p = (window._promptPreviews || [])[f.idx];
+        const mtime = p && p.mtime ? fmtTs(p.mtime) : '';
         html +=
             '<div class="file-tree-row file-tree-file-row" onclick="openPromptPreview(' + f.idx + ')" title="' + escHtml(path + f.name) + '">' +
                 '<i class="fas fa-file-code file-tree-file-icon"></i>' +
                 '<span class="file-tree-name">' + escHtml(f.name) + '</span>' +
+                (mtime ? '<span class="file-tree-mtime" title="更新时间">' + escHtml(mtime) + '</span>' : '') +
             '</div>';
     });
     return html;
@@ -1146,15 +1184,15 @@ async function refreshOpenPromptPreview(file) {
     } catch (_) { /* 刷新失败不阻塞 */ }
 }
 
-// 从访问路径表直接预览（普通用户亦可用，接口返回自带 prompt 内容）
+// 从服务目录表直接预览（普通用户亦可用，接口返回自带 prompt 内容）
 function previewInterfaceByPath(path) {
     const iface = (_ifaceList || []).find(i => i.path === path);
-    if (!iface) return toast('未找到该访问路径对应的模板', 'error');
+    if (!iface) return toast('未找到该服务对应的模板', 'error');
     showPromptPreview(iface.path, iface.prompt || '', [], true);
 }
 
 // 统一渲染预览弹窗：file 用于标题，raw 为 markdown 原文，variables 为变量清单（可选）。
-// readonly 为 true 时进入「只读预览」：仅显示渲染结果，隐藏编辑/源码切换按钮（访问路径入口）。
+// readonly 为 true 时进入「只读预览」：仅显示渲染结果，隐藏编辑/源码切换按钮（服务目录入口）。
 function showPromptPreview(file, raw, variables, readonly) {
     // 记录当前预览的文件与状态，供「预览/编辑」切换与编辑态使用
     _promptEditState.file = file || '';
@@ -1214,7 +1252,7 @@ function renderPromptLayout() {
     });
 }
 
-// 是否允许在线编辑该文件：仅访问路径模板，排除 claude-md.md、sections/、_ 前缀
+// 是否允许在线编辑该文件：仅服务目录模板，排除 claude-md.md、sections/、_ 前缀
 function isEditablePromptFile(file) {
     if (!file || !/\.md$/.test(file)) return false;
     const parts = String(file).split('/');
@@ -1637,12 +1675,12 @@ function resetTaskFilter() {
     loadTasks(1);
 }
 
-// 按当前 display_field 是否配置，动态渲染表头（未配置时隐藏「标题」列）
+// 按当前 display_field 是否配置，动态渲染表头（未配置时隐藏「任务标题」列）
 function renderTasksHeader() {
     const thead = document.getElementById('tasksThead');
     const showTitle = !!_tasksDisplayField;
-    const titleTh = showTitle ? '<th class="col-title">标题</th>' : '';
-    thead.innerHTML = '<tr><th class="col-seq">序号</th>' + titleTh + '<th>访问路径</th><th>状态</th><th class="col-date">开始时间</th><th class="col-date">完成时间</th><th class="col-action">跟踪</th></tr>';
+    const titleTh = showTitle ? '<th class="col-title">任务标题</th>' : '';
+    thead.innerHTML = '<tr><th class="col-seq">序号</th>' + titleTh + '<th>服务路径</th><th>状态</th><th class="col-date">开始时间</th><th class="col-date">完成时间</th><th class="col-action">过程跟踪</th></tr>';
     return showTitle;
 }
 
@@ -1668,7 +1706,7 @@ function renderTasksPage(list) {
         // 会话记录仅在 session 仍 active 时可点；已关闭/无 session 时置灰。
         const sessionOpen = hasSession && t.session_status === 'active';
         const viewBtn = sessionOpen
-            ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="viewSession('${escHtml(t.session_id)}', '${taskId}', '${escHtml(t.status || '')}')" title="任务跟踪"><i class="fas fa-comments"></i></button>`
+            ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="viewSession('${escHtml(t.session_id)}', '${taskId}', '${escHtml(t.status || '')}')" title="过程跟踪"><i class="fas fa-comments"></i></button>`
             : `<button class="cfg-btn-sm cfg-btn-icon" disabled title="${hasSession ? '会话已关闭' : '无会话记录'}"><i class="fas fa-comments"></i></button>`;
         // 停止按钮：仅管理员、且任务处于排队中/处理中时可用
         const canStop = _isAdmin && (t.status === 'pending' || t.status === 'processing');
@@ -1688,7 +1726,7 @@ function renderTasksPage(list) {
         const titleCell = showTitle
             ? `<td class="col-title"><span title="${escHtml(title)}" onclick="toggleRowDetail('${rid}')" style="cursor:pointer;color:#4b6cb7;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:4px;">${titleDisplay}</span></td>`
             : '';
-        // 扩展行：前面信息列合并，操作按钮跨「完成时间」+「跟踪」两列均匀分布
+        // 扩展行：前面信息列合并，操作按钮跨「完成时间」+「过程跟踪」两列均匀分布
         const infoCols = showTitle ? 4 : 3;
         return `<tr class="main-row">
             <td class="col-seq">${no}</td>
@@ -1796,7 +1834,7 @@ function taskDetailHtml(t) {
     let html = '<div class="task-info-bar" style="flex-shrink:0;">' +
         titleRow +
         '<div class="task-info-row"><span class="task-info-label">Task ID：</span>' + escHtml(t.task_id) + '<span class="task-info-label" style="margin-left:8px;">Session：</span>' + escHtml((t.session_id || '-').substring(0,8)) + '</div>' +
-        '<div class="task-info-row"><span class="task-info-label">访问路径：</span><span title="' + escHtml(ifacePathTip(t.path)) + '">' + escHtml(t.path || '-') + '</span><span class="task-info-label" style="margin-left:8px;">状态：</span>' + statusText(t.status) + '</div>' +
+        '<div class="task-info-row"><span class="task-info-label">服务：</span><span title="' + escHtml(ifacePathTip(t.path)) + '">' + escHtml(t.path || '-') + '</span><span class="task-info-label" style="margin-left:8px;">状态：</span>' + statusText(t.status) + '</div>' +
         '<div class="task-info-row"><span class="task-info-label">创建：</span>' + fmtTs(t.created_at) + '<span class="task-info-label" style="margin-left:8px;">完成：</span>' + fmtTs(t.finished_at) + '</div>' +
         (errMsg ? '<div class="task-info-row" style="color:#c62828;"><span class="task-info-label">错误信息：</span>' + escHtml(errMsg) + '</div>' : '') +
         '</div>';
@@ -2238,10 +2276,10 @@ async function loadSimulateTab() {
     const res = await fetch(API + '/interfaces');
     const json = await res.json();
     const list = Array.isArray(json.data) ? json.data : [];
-    // 与“访问路径”表格一致，按功能名中的序号标签自然排序
+    // 与“服务目录”表格一致，按功能名中的序号标签自然排序
     list.sort(ifaceOrderCompare);
     const sel = document.getElementById('simIface');
-    sel.innerHTML = '<option value="">-- 请选择访问路径 --</option>' +
+    sel.innerHTML = '<option value="">-- 请选择服务 --</option>' +
         list.map(i => '<option value="' + escHtml(i.path) + '">' + escHtml(i.name) + ' (' + escHtml(i.path) + ')</option>').join('');
 
     if (!document.getElementById('simBody').value.trim()) {
@@ -2261,7 +2299,7 @@ document.getElementById('simSubmit').addEventListener('click', async () => {
     const ifacePath = document.getElementById('simIface').value;
     const bodyStr = document.getElementById('simBody').value.trim();
 
-    if (!ifacePath) return toast('请选择访问路径', 'error');
+    if (!ifacePath) return toast('请选择服务', 'error');
     if (!bodyStr) return toast('请输入请求体 JSON', 'error');
 
     let requestBody;
@@ -2602,7 +2640,7 @@ function renderTraceList(items, total, label) {
 
     let html = '<div style="font-size:0.82rem;color:#888;margin-bottom:8px;">' + label + '，共 ' + total + ' 条</div>';
     html += '<div class="table-scroll"><table class="result-table"><thead><tr>'
-        + '<th class="col-seq">序号</th><th>标题</th><th>访问路径</th><th>状态</th><th class="col-date">创建时间</th><th class="col-action">操作</th>'
+        + '<th class="col-seq">序号</th><th>标题</th><th>服务</th><th>状态</th><th class="col-date">创建时间</th><th class="col-action">操作</th>'
         + '</tr></thead><tbody>';
     items.forEach((t, idx) => {
         html += '<tr>'
@@ -2800,7 +2838,7 @@ function buildTraceMd(t, messages, totalTokens) {
     lines.push('');
     lines.push('- Task ID: `' + t.task_id + '`');
     lines.push('- Session ID: `' + (t.session_id || '-') + '`');
-    lines.push('- 访问路径: `' + (t.path || '-') + '`');
+    lines.push('- 服务: `' + (t.path || '-') + '`');
     lines.push('- 消息总数: ' + messages.length);
     lines.push('- 总 tokens: ' + (totalTokens || 0).toLocaleString());
     lines.push('- 导出时间: ' + fmtTimelineTs(new Date().toISOString()));
@@ -3074,7 +3112,7 @@ async function deleteUser(username) {
     } catch (err) { toast('删除失败: ' + err.message, 'error'); }
 }
 
-// ==== 任务审查 ====
+// ==== 结果审查 ====
 function closeAuditDetail() {
     _auditDetailData = null;
     document.getElementById('auditDetailModal').classList.remove('show');
@@ -3141,8 +3179,8 @@ function updateAuditSearchInputs() {
 function renderAuditHeader() {
     const thead = document.getElementById('auditThead');
     const showTitle = !!_auditDisplayField;
-    const titleTh = showTitle ? '<th class="col-title">标题</th>' : '';
-    thead.innerHTML = '<tr><th class="col-seq">序号</th>' + titleTh + '<th>访问路径</th><th>状态</th><th class="col-date">创建时间</th><th class="col-action">时间线</th></tr>';
+    const titleTh = showTitle ? '<th class="col-title">任务标题</th>' : '';
+    thead.innerHTML = '<tr><th class="col-seq">序号</th>' + titleTh + '<th>服务路径</th><th>状态</th><th class="col-date">创建时间</th><th class="col-action">时间线</th></tr>';
     return showTitle;
 }
 
@@ -3575,11 +3613,15 @@ async function deleteSession(sessionId) {
 let _chatEs = null;
 let _chatSessionId = '';
 let _chatCount = 0;      // 已渲染历史消息数
+let _chatRunning = false; // 是否正在执行（决定输入是排队还是立即发送）
+let _chatQueue = [];      // 排队中的消息
+let _chatAbort = null;    // 当前执行的 fetch AbortController（前端主动断流用）
+let _chatStopped = false; // 本轮是否被用户主动停止（区分正常结束与中止）
 
-// 终端追加（统一走 innerHTML + escHtml，颜色用 span）
+// 终端追加（统一走 insertAdjacentHTML，避免 innerHTML += 重建 DOM 导致已展开的折叠块复位）
 function chatAppend(html) {
     const term = document.getElementById('chatTerminal');
-    term.innerHTML += html;
+    term.insertAdjacentHTML('beforeend', html);
     term.scrollTop = term.scrollHeight;
 }
 
@@ -3593,11 +3635,15 @@ async function openChat(sessionId) {
     console.log('[openChat] sessionId:', sessionId);
     _chatSessionId = sessionId;
     _chatCount = 0;
+    _chatRunning = false;
+    _chatQueue = [];
+    if (_chatAbort) { _chatAbort.abort(); _chatAbort = null; }
     document.getElementById('chatModalTitle').innerHTML = '<i class="fas fa-terminal"></i> 会话终端';
     document.getElementById('chatStatus').textContent = sessionId || '-';
     document.getElementById('chatInput').value = '';
     document.getElementById('chatModal').classList.add('show');
     document.getElementById('chatInput').focus();
+    updateChatRunningUI();
 
     chatSet(spinnerHtml('#4ec9b0'));
 
@@ -3611,7 +3657,7 @@ async function openChat(sessionId) {
         const messages = Array.isArray(data.messages) ? data.messages : [];
         _chatCount = messages.length;
         const { output } = formatSessionMessages(messages, 0);
-        chatSet('<span style="color:#6a9955;"># 共 ' + messages.length + ' 条消息</span>\n\n' + escHtml(output || '(空会话)'));
+        chatSet('<span style="color:#6a9955;"># 共 ' + messages.length + ' 条消息</span>\n\n' + (output || '<span class="smsg-dim">(空会话)</span>'));
     } catch (e) {
         console.error('[openChat] error:', e);
         chatSet('<span style="color:#f44747;"># 加载失败: ' + escHtml(e.message) + '</span>');
@@ -3624,11 +3670,15 @@ async function newChat() {
 
     _chatSessionId = '';
     _chatCount = 0;
+    _chatRunning = false;
+    _chatQueue = [];
+    if (_chatAbort) { _chatAbort.abort(); _chatAbort = null; }
     document.getElementById('chatModalTitle').innerHTML = '<i class="fas fa-terminal"></i> 新建聊天';
     document.getElementById('chatStatus').innerHTML = '<span style="color:#4ec9b0;">● 创建中...</span>';
     document.getElementById('chatInput').value = '';
     document.getElementById('chatModal').classList.add('show');
     document.getElementById('chatInput').focus();
+    updateChatRunningUI();
 
     chatSet('<span style="color:#6a9955;"># 创建聊天上下文，首次发送：</span>\n' + escHtml(msg) + '\n');
 
@@ -3677,7 +3727,7 @@ async function newChat() {
                     }
                     if (m.type === 'user' || m.type === 'assistant') {
                         const { output } = formatSessionMessages([m], _chatCount);
-                        chatAppend(escHtml(output));
+                        chatAppend(output);
                         _chatCount++;
                     }
                 } catch { /* skip malformed */ }
@@ -3696,6 +3746,11 @@ function closeChatModal() {
     if (_chatEs) { _chatEs.close(); _chatEs = null; }
     _chatSessionId = '';
     _chatCount = 0;
+    _chatRunning = false;
+    _chatQueue = [];
+    _chatStopped = false;
+    if (_chatAbort) { _chatAbort.abort(); _chatAbort = null; }
+    updateChatRunningUI();
     document.getElementById('chatModal').classList.remove('show');
 }
 
@@ -3704,20 +3759,39 @@ async function sendChatMessage() {
     const msg = input.value.trim();
     if (!msg || !_chatSessionId) return;
     input.value = '';
-    input.disabled = true;
+
+    // 正在执行时：排队，不禁用输入框（语义与 Claude Code CLI 一致：输入排队，等当前轮结束后处理）
+    if (_chatRunning) {
+        _chatQueue.push(msg);
+        chatAppend('\n<span style="color:#8899aa;">[已排队] ' + escHtml(msg) + '</span>\n');
+        updateChatRunningUI();
+        return;
+    }
+
+    await runChatTurn(msg);
+}
+
+async function runChatTurn(msg) {
+    _chatRunning = true;
+    _chatStopped = false;
+    updateChatRunningUI();
 
     const status = document.getElementById('chatStatus');
 
-    // 终端追加用户消息（复用 fmtTimelineTs 保持与历史消息时间格式一致）
+    // 终端追加用户消息
     const ts = fmtTimelineTs(new Date().toISOString());
     chatAppend('\n[' + ts + '] <span style="color:#4ec9b0;">[你]</span>\n' + escHtml(msg) + '\n');
     status.innerHTML = '<span style="color:#4ec9b0;">● thinking...</span>';
+
+    const abortController = new AbortController();
+    _chatAbort = abortController;
 
     try {
         const r = await fetch('/admin/sessions/' + encodeURIComponent(_chatSessionId) + '/chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ message: msg }),
+            signal: abortController.signal,
         });
         if (!r.ok) {
             const j = await r.json().catch(() => ({}));
@@ -3747,7 +3821,7 @@ async function sendChatMessage() {
                     }
                     if (m.type === 'user' || m.type === 'assistant') {
                         const { output } = formatSessionMessages([m], _chatCount);
-                        chatAppend(escHtml(output));
+                        chatAppend(output);
                         _chatCount++;
                     }
                 } catch { /* skip malformed */ }
@@ -3755,11 +3829,64 @@ async function sendChatMessage() {
         }
         status.innerHTML = '<span style="color:#6a9955;">✓ done</span>';
     } catch (e) {
-        chatAppend('\n<span style="color:#f44747;">[错误]</span> ' + escHtml(e.message) + '\n');
-        status.innerHTML = '<span style="color:#f44747;">✗ ' + escHtml(e.message) + '</span>';
+        if (e.name === 'AbortError' || _chatStopped) {
+            chatAppend('\n<span style="color:#e67e22;">[已停止]</span>\n');
+            status.innerHTML = '<span style="color:#e67e22;">■ 已停止</span>';
+        } else {
+            chatAppend('\n<span style="color:#f44747;">[错误]</span> ' + escHtml(e.message) + '\n');
+            status.innerHTML = '<span style="color:#f44747;">✗ ' + escHtml(e.message) + '</span>';
+        }
     } finally {
-        input.disabled = false;
-        input.focus();
+        _chatRunning = false;
+        _chatStopped = false;
+        _chatAbort = null;
+        updateChatRunningUI();
+    }
+
+    // 处理队列中的下一条
+    if (_chatQueue.length > 0) {
+        const next = _chatQueue.shift();
+        await runChatTurn(next);
+    }
+}
+
+async function stopChat() {
+    if (!_chatRunning) return;
+    const sessionId = _chatSessionId;
+    if (!sessionId) return;
+
+    _chatStopped = true;
+
+    // 清空排队
+    if (_chatQueue.length > 0) {
+        chatAppend('\n<span style="color:#8899aa;">[已清空排队消息]</span>\n');
+        _chatQueue = [];
+    }
+
+    try {
+        await fetch('/admin/sessions/' + encodeURIComponent(sessionId) + '/chat/stop', { method: 'POST' });
+    } catch { /* 忽略网络错误 */ }
+
+    // 前端断流（后端已切断 runner 执行）
+    if (_chatAbort) _chatAbort.abort();
+}
+
+function updateChatRunningUI() {
+    const stopBtn = document.getElementById('chatStopBtn');
+    const input = document.getElementById('chatInput');
+    const queueLen = _chatQueue.length;
+
+    if (stopBtn) stopBtn.style.display = _chatRunning ? 'inline-flex' : 'none';
+
+    // 排队提示显示在输入框 placeholder
+    if (input) {
+        if (_chatRunning && queueLen > 0) {
+            input.placeholder = '正在执行，输入将排队（当前排队 ' + queueLen + ' 条）…';
+        } else if (_chatRunning) {
+            input.placeholder = '正在执行，输入将排队…';
+        } else {
+            input.placeholder = '输入消息，回车发送...';
+        }
     }
 }
 
@@ -3770,67 +3897,194 @@ let _streamCount = 0;         // 已渲染消息条数
 let _streamMessages = [];     // 原始消息数组，供导出使用
 
 function formatSessionMessages(messages, startSeq) {
+    const esc = (s) => escHtml(s);
+    // 压缩空白为单行预览，超长截断，供折叠条 summary 使用
+    const firstLine = (s, n) => {
+        if (!s) return '';
+        const one = String(s).replace(/\s+/g, ' ').trim();
+        return one.length > n ? one.slice(0, n) + '…' : one;
+    };
+    // 折叠块：label 为主标题，id 为括号后缀，preview 为灰色单行摘要
+    const fold = (cls, label, id, body, preview) => {
+        let summary = '<summary>' + esc(label);
+        if (id) summary += ' <span class="smsg-fold-id">(' + esc(id) + ')</span>';
+        if (preview) summary += '<span class="smsg-fold-preview">' + esc(preview) + '</span>';
+        summary += '</summary>';
+        return '<details class="smsg-fold ' + cls + '">' + summary + body + '</details>';
+    };
+    const textDiv = (s) => '<div class="smsg-text">' + esc(s) + '</div>';
+    // tool_result 的 content 可能是字符串或 block 数组，统一取文本
+    const toolResultText = (content) => {
+        if (typeof content === 'string') return content;
+        if (Array.isArray(content)) {
+            let t = '';
+            for (const cb of content) if (cb.type === 'text' && cb.text) t += cb.text;
+            return t;
+        }
+        return '';
+    };
+    // 提取 user 消息 content（string 或 block 数组）中的纯文本，用于识别任务请求与取标题
+    const contentText = (content) => {
+        if (typeof content === 'string') return content;
+        if (Array.isArray(content)) {
+            let t = '';
+            for (const b of content) if (b.type === 'text' && b.text) t += b.text + '\n';
+            return t;
+        }
+        return '';
+    };
+    // 任务请求 prompt 识别：模板第一行是「# [N] 任务名」或「# N 任务名」，
+    // 聊天输入（人工敲的消息）不会是这个格式。同时排除 tool_result 拼接进 text 的情况。
+    const isTaskRequest = (content) => {
+        const t = contentText(content);
+        if (!t) return false;
+        // 取第一个非空行判断（容忍前导空行）
+        const first = t.split('\n').map((s) => s.trim()).find((s) => s.length > 0) || '';
+        return /^#\s*(\[\d+\]|\d+)\s*\S/.test(first) || /^#\s*(\[\d+\]|\d+)\s*$/.test(first);
+    };
+    // 提取任务标题：取第一个非空行，去掉 # 与编号，保留任务名
+    const extractTaskTitle = (content) => {
+        const t = contentText(content);
+        const first = t.split('\n').map((s) => s.trim()).find((s) => s.length > 0) || '';
+        return first.replace(/^#\s*/, '').trim();
+    };
+
     let output = '';
     let seq = startSeq;
     for (const msg of messages) {
         seq++;
         const ts = msg.message?.timestamp || msg.timestamp || '';
         const tsStr = ts ? fmtTimelineTs(ts) : '';
+        const c = msg.message?.content;
+
         if (msg.type === 'user') {
-            output += '\n' + '='.repeat(60) + '\n[' + seq + '] ' + tsStr + ' [用户]\n';
-            const c = msg.message?.content;
+            // 任务请求消息（首次注入或 session 复用中途注入）：折叠 + 分隔头
+            if (isTaskRequest(c)) {
+                const fullText = contentText(c);
+                const body = formatUserContentHTML(c);
+                const title = extractTaskTitle(c);
+                const preview = firstLine(fullText.replace(/^#\s*(\[\d+\]|\d+)\s*/m, ''), 100);
+
+                // 分隔头：带任务标题，一眼看出这是新任务
+                output += '<div class="smsg-divider">══════ ' + esc(title) + ' ══════</div>';
+                output += '<div class="smsg"><div class="smsg-head smsg-head-user">[' + seq + '] ' + esc(tsStr) + ' [用户]</div>';
+                output += fold('smsg-request', '📋 任务请求（提示词 + API 请求 JSON）', '', body, preview);
+                output += '</div>';
+                continue;
+            }
+
+            // 普通用户消息（聊天输入）：正常展开显示
+            output += '<div class="smsg"><div class="smsg-head smsg-head-user">[' + seq + '] ' + esc(tsStr) + ' [用户]</div>';
             if (typeof c === 'string') {
-                output += c + '\n';
+                output += textDiv(c);
             } else if (Array.isArray(c)) {
                 for (const b of c) {
                     if (b.type === 'text' && b.text) {
-                        output += b.text + '\n';
+                        output += textDiv(b.text);
                     } else if (b.type === 'tool_result') {
-                        output += '┌─ [工具返回]';
-                        if (b.tool_use_id) output += '  (' + b.tool_use_id + ')';
-                        output += '\n';
-                        if (b.content) {
-                            if (typeof b.content === 'string') {
-                                output += '│ ' + b.content.replace(/\n/g, '\n│ ') + '\n';
-                            } else if (Array.isArray(b.content)) {
-                                for (const cb of b.content) {
-                                    if (cb.type === 'text' && cb.text) output += '│ ' + cb.text.replace(/\n/g, '\n│ ') + '\n';
-                                }
-                            }
-                        }
-                        output += '└─\n';
+                        const txt = toolResultText(b.content);
+                        const body = txt ? '<pre class="smsg-pre">' + esc(txt) + '</pre>' : '<div class="smsg-empty">(空返回)</div>';
+                        output += fold('smsg-result', '[工具返回]', b.tool_use_id, body, firstLine(txt, 80));
                     }
                 }
             }
+            output += '</div>';
         } else if (msg.type === 'assistant') {
-            output += '\n' + '-'.repeat(60) + '\n[' + seq + '] ' + tsStr + ' [助手]\n';
-            const c = msg.message?.content;
+            output += '<div class="smsg"><div class="smsg-head smsg-head-ai">[' + seq + '] ' + esc(tsStr) + ' [助手]</div>';
             if (typeof c === 'string') {
-                output += c + '\n';
+                output += textDiv(c);
             } else if (Array.isArray(c)) {
                 for (const b of c) {
                     if (b.type === 'text' && b.text) {
-                        output += b.text + '\n';
+                        output += textDiv(b.text);
                     } else if (b.type === 'tool_use') {
-                        output += '┌─ >> 工具调用: ' + (b.name || '?');
-                        if (b.id) output += '  (' + b.id + ')';
-                        output += '\n';
-                        if (b.input) {
-                            output += '│ ' + JSON.stringify(b.input, null, 2).replace(/\n/g, '\n│ ') + '\n';
-                        }
-                        output += '└─\n';
+                        const input = b.input ? JSON.stringify(b.input, null, 2) : '';
+                        const body = input ? '<pre class="smsg-pre">' + esc(input) + '</pre>' : '<div class="smsg-empty">(无参数)</div>';
+                        const summary = toolSummary(b.name, b.input);
+                        output += fold('smsg-tool', summary, b.id, body, '');
                     } else if (b.type === 'thinking' && b.thinking) {
-                        output += '┌─ 🤔 思考:\n';
-                        output += '│ ' + b.thinking.replace(/\n/g, '\n│ ') + '\n';
-                        output += '└─\n';
+                        const body = '<pre class="smsg-pre">' + esc(b.thinking) + '</pre>';
+                        output += fold('smsg-thinking', '🤔 思考', '', body, firstLine(b.thinking, 80));
                     } else if (b.type === 'redacted_thinking') {
-                        output += '┌─ 🤔 思考 (已过滤): 内容不可见\n└─\n';
+                        output += fold('smsg-thinking', '🤔 思考 (已过滤)', '', '<div class="smsg-empty">内容不可见</div>', '');
                     }
                 }
             }
+            output += '</div>';
         }
     }
     return { output, endSeq: seq };
+}
+
+/** 提取 tool_use 的可读摘要标题（不显示原始 JSON） */
+function toolSummary(name, input) {
+    const esc = escHtml;
+    if (!input) return esc(name || '?');
+
+    // 智能体给出的 description 是语义化意图（如「批量测试所有服务当前连通性」），
+    // 比截取命令/参数更贴合「这一步在干嘛」，优先使用。
+    const desc = typeof input.description === 'string' ? input.description.trim() : '';
+    if (desc) {
+        const d = desc.length > 100 ? desc.slice(0, 100) + '…' : desc;
+        return (name || '?') + ': ' + esc(d);
+    }
+
+    switch (name) {
+        case 'Bash': {
+            const cmd = typeof input.command === 'string' ? input.command : '';
+            // 截断：取前 120 字符，仅首行
+            const oneLine = cmd.replace(/\n/g, ' ↵ ').trim();
+            return oneLine.length > 120 ? 'Bash: ' + esc(oneLine.slice(0, 120) + '…') : 'Bash: ' + esc(oneLine);
+        }
+        case 'Read':
+            return 'Read: ' + esc(typeof input.file_path === 'string' ? input.file_path : '(?)');
+        case 'Write':
+            return 'Write: ' + esc(typeof input.file_path === 'string' ? input.file_path : '(?)');
+        case 'Edit':
+            return 'Edit: ' + esc(typeof input.file_path === 'string' ? input.file_path : '(?)');
+        case 'Grep':
+            return 'Grep: ' + esc(typeof input.pattern === 'string' ? input.pattern : '?');
+        case 'Glob':
+            return 'Glob: ' + esc(typeof input.pattern === 'string' ? input.pattern : '?');
+        case 'TodoWrite':
+            return esc('☑ TodoWrite');
+        case 'WebFetch':
+            return 'WebFetch: ' + esc(typeof input.url === 'string' ? input.url : '?');
+        case 'WebSearch':
+            return 'WebSearch: ' + esc(typeof input.query === 'string' ? input.query : '?');
+        case 'Task':
+            return 'Task: ' + esc(typeof input.description === 'string' ? input.description : '?');
+        case 'Agent':
+            return 'Agent: ' + esc(typeof input.description === 'string' ? input.description : (typeof input.prompt === 'string' ? input.prompt : '?'));
+        case 'Skill':
+            return 'Skill: ' + esc(typeof input.skill === 'string' ? input.skill : '?');
+        default:
+            return esc(name || '?');
+    }
+}
+
+/** 将 user 消息 content（string 或 block 数组）渲染为 HTML 片段（供折叠体内使用） */
+function formatUserContentHTML(c) {
+    const esc = escHtml;
+    const textDiv = (s) => '<div class="smsg-text">' + esc(s) + '</div>';
+    if (typeof c === 'string') return textDiv(c);
+    if (!Array.isArray(c)) return '';
+    let out = '';
+    for (const b of c) {
+        if (b.type === 'text' && b.text) {
+            out += textDiv(b.text);
+        }
+        // tool_result 不出现在首条 user 消息的 content 中，但以防万一
+        else if (b.type === 'tool_result') {
+            let txt = '';
+            if (typeof b.content === 'string') txt = b.content;
+            else if (Array.isArray(b.content)) {
+                for (const cb of b.content) if (cb.type === 'text' && cb.text) txt += cb.text;
+            }
+            out += '<pre class="smsg-pre">' + esc(txt) + '</pre>';
+        }
+    }
+    return out;
 }
 
 function mdCodeBlock(text, lang) {
@@ -3956,7 +4210,8 @@ async function viewSession(sessionId, taskId, taskStatus) {
             const messages = Array.isArray(data.messages) ? data.messages : [];
             _streamMessages = messages;
             const { output } = formatSessionMessages(messages, 0);
-            container.textContent = output || '(空会话)';
+            container.textContent = '';
+            container.insertAdjacentHTML('beforeend', output || '<span class="smsg-dim">(空会话)</span>');
             _streamCount = messages.length;
             document.getElementById('streamStatus').innerHTML = '<span style="color:#4b6cb7;">共 ' + messages.length + ' 条消息</span>';
             /* merged into title */
@@ -3980,7 +4235,8 @@ async function viewSession(sessionId, taskId, taskStatus) {
             const messages = Array.isArray(msg.messages) ? msg.messages : [];
             _streamMessages = messages;
             const { output } = formatSessionMessages(messages, 0);
-            container.textContent = output || '(空会话)';
+            container.textContent = '';
+            container.insertAdjacentHTML('beforeend', output || '<span class="smsg-dim">(空会话)</span>');
             _streamCount = messages.length;
             document.getElementById('streamStatus').innerHTML = '<span style="color:#4b6cb7;">共 ' + messages.length + ' 条消息</span>';
             /* merged into title */
@@ -3997,7 +4253,7 @@ async function viewSession(sessionId, taskId, taskStatus) {
             _streamMessages.push(msg);
             if (msg.type === 'user' || msg.type === 'assistant') {
                 const { output } = formatSessionMessages([msg], _streamCount);
-                container.textContent += output;
+                container.insertAdjacentHTML('beforeend', output);
                 _streamCount++;
                 document.getElementById('streamStatus').innerHTML = '<span style="color:#4b6cb7;">共 ' + _streamCount + ' 条消息</span>';
             }
@@ -4099,7 +4355,7 @@ function auditTimelineHtml(t) {
 function buildAuditEvents(t) {
     const events = [];
     // 1. 任务创建
-    events.push({ time: t.created_at, type: 'create', title: '任务创建', detail: '访问路径: ' + (t.path || '-') });
+    events.push({ time: t.created_at, type: 'create', title: '任务创建', detail: '服务: ' + (t.path || '-') });
     // 2. 任务开始（出队进入处理）
     if (t.started_at) {
         events.push({ time: t.started_at, type: 'start', title: '任务开始', detail: '' });

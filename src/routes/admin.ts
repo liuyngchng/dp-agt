@@ -1,7 +1,7 @@
 import { gunzipSync } from 'node:zlib';
 import AdmZip from 'adm-zip';
 import { Router, Request, Response } from 'express';
-import { readFileSync, existsSync, readdirSync, statSync, lstatSync, createReadStream, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync, statSync, lstatSync, createReadStream, mkdirSync, rmSync, writeFileSync, utimesSync } from 'node:fs';
 import { join, resolve, sep, relative } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { request as httpRequest, type IncomingMessage as HttpIncomingMessage } from 'node:http';
@@ -15,7 +15,7 @@ import { interfacesStore, taskLogsStore, configStore, usersStore, sessionsStore,
 import { subscribe, unsubscribe, sendSSE } from '../services/sse-bus.js';
 import { cancelTask, cancelBySessionKeyInQueue, getRunningCount, getPendingCount } from '../services/task-queue.js';
 import { getRunnerByName, getRunnerById, getRunnerHttpConfig, getRunnersOverview, markDispatched, markFinished, selectRunner } from '../services/dispatcher.js';
-import { proxyGet, proxyDelete, streamRun } from '../services/runner-client.js';
+import { proxyGet, proxyDelete, streamRun, cancelRunnerTask } from '../services/runner-client.js';
 import { getLogger } from '../logger.js';
 import { nowReadable, fmtLocalTs } from '../time.js';
 import { getCurrentUser, adminOnlyMiddleware, validatePasswordStrength } from './auth.js';
@@ -53,6 +53,9 @@ function resolveSessionRunnerAddr(session: { runner_id: string | null } | undefi
   if (!runner || runner.status !== 'up') return null;
   return runner.addr;
 }
+
+/** 进行中的聊天执行句柄（session_id → 控制句柄），供「停止执行」使用 */
+const chatAborts = new Map<string, { taskId: string; runnerId: string; runnerAddr: string; abort: () => void; cancelled: boolean; finished: boolean }>();
 
 /** 把 runner addr 解析为可直连的 URL 目标（供流式代理下载用） */
 function buildRunnerProxyTarget(addr: string, path: string): { protocol: 'http:' | 'https:'; hostname: string; port: number; path: string } {
@@ -271,21 +274,21 @@ export function createAdminRouter(cfg: Config): Router {
     const isAdmin = cu?.role === 1;
     const tabs = isAdmin
       ? [
-          { id: 'paths', icon: 'fa-list', label: '访问路径' },
-          { id: 'interfaces', icon: 'fa-brain', label: '模板管理' },
+          { id: 'paths', icon: 'fa-list', label: '服务目录' },
+          { id: 'interfaces', icon: 'fa-briefcase', label: '岗位配置' },
           { id: 'memory', icon: 'fa-memory', label: '记忆管理' },
-          { id: 'simulate', icon: 'fa-flask', label: '操作模拟' },
-          { id: 'tasks', icon: 'fa-list-alt', label: '任务监控' },
-          { id: 'audit', icon: 'fa-search', label: '任务审查' },
+          { id: 'simulate', icon: 'fa-flask', label: '服务试用' },
+          { id: 'tasks', icon: 'fa-list-alt', label: '过程跟踪' },
+          { id: 'audit', icon: 'fa-search', label: '结果审查' },
           { id: 'sessions', icon: 'fa-comments', label: '会话管理' },
-          { id: 'monitor', icon: 'fa-heartbeat', label: '运行监控' },
+          { id: 'monitor', icon: 'fa-heartbeat', label: '运行状态' },
           { id: 'sys', icon: 'fa-sliders-h', label: '系统管理' },
           { id: 'users', icon: 'fa-users', label: '用户管理' },
         ]
       : [
-          { id: 'paths', icon: 'fa-list', label: '访问路径' },
-          { id: 'tasks', icon: 'fa-list-alt', label: '任务监控' },
-          { id: 'audit', icon: 'fa-search', label: '任务审查' },
+          { id: 'paths', icon: 'fa-list', label: '服务目录' },
+          { id: 'tasks', icon: 'fa-list-alt', label: '过程跟踪' },
+          { id: 'audit', icon: 'fa-search', label: '结果审查' },
         ];
     const defaultTab = 'paths';
     res.json({ code: 0, data: { role: isAdmin ? 1 : 0, default_tab: defaultTab, tabs } });
@@ -302,7 +305,7 @@ export function createAdminRouter(cfg: Config): Router {
   // 以下仅管理员
   // ============================================================
 
-  // ---- 访问路径管理 ----
+  // ---- 服务目录管理 ----
   router.use('/admin/mock', adminOnlyMiddleware);
   router.use('/admin/simulate', adminOnlyMiddleware);
   router.use('/admin/sys-config', adminOnlyMiddleware);
@@ -315,7 +318,7 @@ export function createAdminRouter(cfg: Config): Router {
   router.use('/admin/data-tables', adminOnlyMiddleware);
   router.use('/admin/cache', adminOnlyMiddleware);
 
-  // ---- 运行监控（集群节点 / 队列 / 控制面快照） ----
+  // ---- 运行状态（集群节点 / 队列 / 控制面快照） ----
   router.get('/admin/monitor', adminOnlyMiddleware, (_req: Request, res: Response) => {
     const runners = getRunnersOverview();
     const hasRemote = runners.length > 0;
@@ -360,7 +363,7 @@ export function createAdminRouter(cfg: Config): Router {
   router.get('/admin/interfaces/:id', (req: Request, res: Response) => {
     const iface = interfacesStore.get(req.params.id);
     if (!iface) {
-      res.status(404).json({ code: 1001, message: '访问路径不存在' });
+      res.status(404).json({ code: 1001, message: '服务不存在' });
       return;
     }
     const prompt = loadPromptFromDisk(iface.path) || iface.prompt;
@@ -377,7 +380,7 @@ export function createAdminRouter(cfg: Config): Router {
 
     const existing = interfacesStore.getByPath(path);
     if (existing) {
-      res.status(400).json({ code: 1001, message: '访问路径 path 已存在: ' + path });
+      res.status(400).json({ code: 1001, message: '服务路径 path 已存在: ' + path });
       return;
     }
 
@@ -397,7 +400,7 @@ export function createAdminRouter(cfg: Config): Router {
 
     const updated = interfacesStore.update(req.params.id, name, path, prompt);
     if (!updated) {
-      res.status(404).json({ code: 1001, message: '访问路径不存在' });
+      res.status(404).json({ code: 1001, message: '服务不存在' });
       return;
     }
 
@@ -410,7 +413,7 @@ export function createAdminRouter(cfg: Config): Router {
   router.delete('/admin/interfaces/:id', adminOnlyMiddleware, (req: Request, res: Response) => {
     const ok = interfacesStore.remove(req.params.id);
     if (!ok) {
-      res.status(404).json({ code: 1001, message: '访问路径不存在' });
+      res.status(404).json({ code: 1001, message: '服务不存在' });
       return;
     }
     const cu = getCurrentUser(req);
@@ -463,7 +466,7 @@ export function createAdminRouter(cfg: Config): Router {
     res.status(result.status).json(result.body);
   });
 
-  // ---- 任务监控 ----
+  // ---- 过程跟踪 ----
 
   router.get('/admin/tasks', (req: Request, res: Response) => {
     const taskIdQ = typeof req.query.task_id === 'string' ? req.query.task_id.trim() : '';
@@ -1428,15 +1431,8 @@ export function createAdminRouter(cfg: Config): Router {
       const httpCfg = getRunnerHttpConfig();
       markDispatched(runnerId);
       let finished = false;
-      const finish = (err?: Error) => {
-        if (finished) return;
-        finished = true;
-        markFinished(runnerId);
-        if (err) sendSSE(res, { type: 'error', message: err.message });
-        else sendSSE(res, { type: 'error', message: 'runner 连接中断' });
-        res.end();
-      };
-      streamRun(runnerAddr, runReq, httpCfg, (frame) => {
+      const taskId = runReq.task_id;
+      const { abort } = streamRun(runnerAddr, runReq, httpCfg, (frame) => {
         switch (frame.type) {
           case 'session':
             // resume 命中时 frame.session_id 与原 session 一致；若 runner 降级新建则为新 id
@@ -1452,11 +1448,28 @@ export function createAdminRouter(cfg: Config): Router {
             if (finished) break;
             finished = true;
             markFinished(runnerId);
-            sendSSE(res, { type: 'end', session_id: frame.result.sessionId });
+            res.write(`data: ${JSON.stringify({ type: 'end', session_id: frame.result.sessionId })}\n\n`);
             res.end();
             break;
         }
-      }, finish);
+      }, (err) => {
+        if (finished) return;
+        finished = true;
+        markFinished(runnerId);
+        if (err) sendSSE(res, { type: 'error', message: err.message });
+        else sendSSE(res, { type: 'error', message: 'runner 连接中断' });
+        res.end();
+      });
+
+      // 注册中止句柄，供「停止执行」使用
+      const handle = { taskId, runnerId, runnerAddr, abort, cancelled: false, finished: false };
+      chatAborts.set(session_id, handle);
+      // 响应断开时自动清理
+      res.on('close', () => {
+        handle.finished = true;
+        chatAborts.delete(session_id);
+      });
+
       return;
     }
 
@@ -1467,13 +1480,41 @@ export function createAdminRouter(cfg: Config): Router {
     res.end();
   });
 
+  // 停止聊天执行（取消 runner 上正在运行的任务）
+  router.post('/admin/sessions/:session_id/chat/stop', async (req: Request, res: Response) => {
+    const { session_id } = req.params;
+    const cu = getCurrentUser(req);
+    const fromIp = clientIp(req);
+
+    const handle = chatAborts.get(session_id);
+    if (!handle || handle.finished || handle.cancelled) {
+      res.json({ code: 0, message: '没有正在执行的聊天' });
+      return;
+    }
+
+    handle.cancelled = true;
+    log.info({ by: cu?.uname, from_ip: fromIp, session_id, taskId: handle.taskId, runnerId: handle.runnerId }, 'chat_stop_requested');
+
+    try {
+      const httpCfg = getRunnerHttpConfig();
+      const ok = await cancelRunnerTask(handle.runnerAddr, handle.taskId, httpCfg);
+      log.info({ by: cu?.uname, from_ip: fromIp, session_id, taskId: handle.taskId, runnerCancelled: ok }, 'chat_stop_done');
+    } catch (err) {
+      log.warn({ by: cu?.uname, from_ip: fromIp, session_id, taskId: handle.taskId, error: String(err) }, 'chat_stop_runner_cancel_failed');
+    }
+
+    // 同时切断控制面到 runner 的 SSE 代理连接，让前端 SSE 收到 close
+    handle.abort();
+    res.json({ code: 0, message: '已发送停止信号' });
+  });
+
   // ============================================================
   // 以下所有登录用户可访问
   // ============================================================
 
-  // ---- 任务审查 ----
+  // ---- 结果审查 ----
 
-  // 任务审查列表：默认最近 N 条；支持按 task_id 精确查询（limit 1）
+  // 结果审查列表：默认最近 N 条；支持按 task_id 精确查询（limit 1）
   router.get('/admin/audit', (req: Request, res: Response) => {
     const taskId = typeof req.query.task_id === 'string' ? req.query.task_id.trim() : '';
     const titleQ = typeof req.query.title === 'string' ? req.query.title.trim() : '';
@@ -1856,12 +1897,12 @@ export function createAdminRouter(cfg: Config): Router {
     return { error: '压缩包顶层目录必须为 ' + PREFIX + '，当前为: ' + unique.join(', ') };
   }
 
-  /** 检测格式并解压 → { [filename]: content } | { error: string } | null。topDir 传 null 不剥离顶级目录 */
-  async function extractArchive(buf: Buffer, origName: string, topDir?: string | null): Promise<Record<string, string> | { error: string } | null> {
+  /** 检测格式并解压 → { [filename]: { content, mtimeMs } } | { error: string } | null。topDir 传 null 不剥离顶级目录 */
+  async function extractArchive(buf: Buffer, origName: string, topDir?: string | null): Promise<Record<string, { content: string; mtimeMs: number | null }> | { error: string } | null> {
     // ── Zip ──
     if (origName.endsWith('.zip') || (buf[0] === 0x50 && buf[1] === 0x4b)) {
       const zip = new AdmZip(buf);
-      const files: Record<string, string> = {};
+      const files: Record<string, { content: string; mtimeMs: number | null }> = {};
       for (const entry of zip.getEntries()) {
         if (entry.isDirectory) continue;
         const name = entry.entryName.replace(/^\.?\/?/, '');
@@ -1869,13 +1910,22 @@ export function createAdminRouter(cfg: Config): Router {
         const isDb = name.endsWith('.db');
         if (!isMd && !isDb) continue;
         const data = entry.getData();
-        files[name] = isDb ? data.toString('base64') : data.toString('utf8');
+        // zip 的修改时间精度仅到 2 秒（DOS 格式），读取条目自身携带的 time
+        let mtimeMs: number | null = null;
+        try {
+          const t = entry.header?.time ?? null;
+          if (t instanceof Date && !isNaN(t.getTime())) mtimeMs = t.getTime();
+        } catch { /* 无有效时间则用当前写盘时间兜底 */ }
+        files[name] = {
+          content: isDb ? data.toString('base64') : data.toString('utf8'),
+          mtimeMs,
+        };
       }
       const stripped = stripTopDir(Object.keys(files), topDir);
       if ('error' in stripped) {
         return { error: stripped.error };
       }
-      const result: Record<string, string> = {};
+      const result: Record<string, { content: string; mtimeMs: number | null }> = {};
       const keys = Object.keys(files);
       for (let i = 0; i < stripped.length; i++) {
         result[stripped[i]] = files[keys[i]];
@@ -1890,7 +1940,7 @@ export function createAdminRouter(cfg: Config): Router {
       try { raw = gunzipSync(buf); } catch { return null; }
     }
 
-    const files: Record<string, string> = {};
+    const files: Record<string, { content: string; mtimeMs: number | null }> = {};
     const extract = tarStream.extract();
 
     extract.on('entry', (header: any, stream: any, next: () => void) => {
@@ -1901,15 +1951,22 @@ export function createAdminRouter(cfg: Config): Router {
         stream.resume(); next(); return;
       }
       const chunks: Buffer[] = [];
+      // tar 的 mtime 为秒级时间戳，保留归档内原始修改时间
+      const mtimeMs = (header.mtime instanceof Date && !isNaN(header.mtime.getTime()))
+        ? header.mtime.getTime()
+        : null;
       stream.on('data', (chunk: Buffer) => chunks.push(chunk));
       stream.on('end', () => {
         const data = Buffer.concat(chunks);
-        files[name] = isDb ? data.toString('base64') : data.toString('utf8');
+        files[name] = {
+          content: isDb ? data.toString('base64') : data.toString('utf8'),
+          mtimeMs,
+        };
         next();
       });
     });
 
-    return new Promise<Record<string, string> | { error: string } | null>((resolve) => {
+    return new Promise<Record<string, { content: string; mtimeMs: number | null }> | { error: string } | null>((resolve) => {
       extract.on('finish', () => {
         const keys = Object.keys(files);
         const stripped = stripTopDir(keys, topDir);
@@ -1917,7 +1974,7 @@ export function createAdminRouter(cfg: Config): Router {
           resolve({ error: stripped.error });
           return;
         }
-        const result: Record<string, string> = {};
+        const result: Record<string, { content: string; mtimeMs: number | null }> = {};
         for (let i = 0; i < stripped.length; i++) {
           result[stripped[i]] = files[keys[i]];
         }
@@ -2006,7 +2063,8 @@ export function createAdminRouter(cfg: Config): Router {
 
     // 校验模板中引用的系统变量是否已配置（仅提示，不阻断上传）
     const warnings: string[] = [];
-    for (const [name, content] of Object.entries(files)) {
+    for (const [name, entry] of Object.entries(files)) {
+      const content = entry.content;
       const placeholders = content.match(/\{\{([^}]+)\}\}/g) || [];
       for (const ph of placeholders) {
         const inner = ph.slice(2, -2).trim();
@@ -2030,7 +2088,7 @@ export function createAdminRouter(cfg: Config): Router {
     const beforeSnapshot = listPromptMdFiles();
     for (const [rel, content] of Object.entries(beforeSnapshot)) {
       const inArchive = Object.prototype.hasOwnProperty.call(files, rel);
-      if (inArchive && files[rel] === content) continue; // 未变化
+      if (inArchive && files[rel].content === content) continue; // 未变化
       promptVersionStore.add({
         file: rel, content, source: 'upload', batch_id: batchId, batch_label: batchLabel, stage: 'before', by: cu?.uname ?? null, from_ip: ip, force: true,
       });
@@ -2047,10 +2105,14 @@ export function createAdminRouter(cfg: Config): Router {
         }
       }
       mkdirSync(promptsDir, { recursive: true });
-      for (const [name, content] of Object.entries(files)) {
+      for (const [name, entry] of Object.entries(files)) {
         const dest = join(promptsDir, name);
         mkdirSync(join(dest, '..'), { recursive: true });
-        writeFileSync(dest, content);
+        writeFileSync(dest, entry.content);
+        // 还原归档内文件的原始修改时间，避免解压后统一变成「上传时间」
+        if (entry.mtimeMs) {
+          try { utimesSync(dest, new Date(entry.mtimeMs), new Date(entry.mtimeMs)); } catch { /* 无效 mtime 则保留写盘时间 */ }
+        }
       }
     } catch (err) {
       log.error({ by: cu?.uname, from_ip: ip, err }, 'prompt_archive_write_failed');
@@ -2092,7 +2154,7 @@ export function createAdminRouter(cfg: Config): Router {
   // 预览模板（渲染后的内容）
   router.get('/admin/prompt-preview', (_req: Request, res: Response) => {
     const promptsDir = resolve(process.cwd(), 'prompts');
-    const previews: Array<{ file: string; raw: string; variables: Array<{ type: string; label: string; hint: string }> }> = [];
+    const previews: Array<{ file: string; raw: string; variables: Array<{ type: string; label: string; hint: string }>; mtime?: string }> = [];
 
     // 环境变量名 → { key, note } 反向映射（与 sdk-runner 的 keyToEnvName 保持一致）
     const envMap = new Map<string, { key: string; note: string }>();
@@ -2147,11 +2209,13 @@ export function createAdminRouter(cfg: Config): Router {
             walk(full, rel + '/');
           } else if (entry.endsWith('.md')) {
             try {
+              const st = statSync(full);
               const raw = readFileSync(full, 'utf8');
               previews.push({
                 file: rel,
                 raw,
                 variables: extractVariables(raw),
+                mtime: st.mtime.toISOString(),
               });
             } catch { /* skip */ }
           }
@@ -2165,7 +2229,7 @@ export function createAdminRouter(cfg: Config): Router {
 
   // ═══════════════════════════════════════════════════════════════════
   // Prompt File — 在线编辑单个 .md（乐观锁：内容哈希做版本校验）
-  // 仅允许编辑「访问路径」对应的 .md；排除 claude-md.md / sections/ / _ 前缀。
+  // 仅允许编辑「服务目录」对应的 .md；排除 claude-md.md / sections/ / _ 前缀。
   // ═══════════════════════════════════════════════════════════════════
 
   /** 校验在线编辑的文件路径是否合法，并返回磁盘绝对路径；非法时返回 null。 */
@@ -2176,7 +2240,7 @@ export function createAdminRouter(cfg: Config): Router {
     // 路径穿越防护：必须落在 prompts/ 内
     if (fullPath !== promptsDir && !fullPath.startsWith(promptsDir + sep)) return null;
 
-    // 仅允许「访问路径」文件：排除 claude-md.md、sections/ 目录、以及 _ 前缀文件/目录
+    // 仅允许「服务路径」文件：排除 claude-md.md、sections/ 目录、以及 _ 前缀文件/目录
     const rel = relative(promptsDir, fullPath).split(sep);
     if (rel.length === 0) return null;
     if (rel.some(seg => seg.startsWith('_') || seg === 'sections')) return null;
@@ -2207,7 +2271,7 @@ export function createAdminRouter(cfg: Config): Router {
     };
     const fullPath = file ? resolveEditablePromptFile(file) : null;
     if (!fullPath) {
-      res.status(400).json({ code: 1001, message: '仅支持编辑访问路径下的 .md 文件' });
+      res.status(400).json({ code: 1001, message: '仅支持编辑服务路径下的 .md 文件' });
       return;
     }
     if (typeof content !== 'string') {
@@ -2277,7 +2341,7 @@ export function createAdminRouter(cfg: Config): Router {
     // 校验文件路径合法性（复用在线编辑的路径规则）
     const fullPath = resolveEditablePromptFile(file);
     if (!fullPath) {
-      res.status(400).json({ code: 1001, message: '仅支持查询访问路径下的 .md 文件' });
+      res.status(400).json({ code: 1001, message: '仅支持查询服务路径下的 .md 文件' });
       return;
     }
     res.json({ code: 0, data: { versions: promptVersionStore.listForFileMeta(file) } });
@@ -2312,7 +2376,7 @@ export function createAdminRouter(cfg: Config): Router {
     }
     const fullPath = resolveEditablePromptFile(file);
     if (!fullPath) {
-      res.status(400).json({ code: 1001, message: '仅支持回滚访问路径下的 .md 文件' });
+      res.status(400).json({ code: 1001, message: '仅支持回滚服务路径下的 .md 文件' });
       return;
     }
     const target = promptVersionStore.get(Number(version_id));
@@ -2513,9 +2577,9 @@ export function createAdminRouter(cfg: Config): Router {
     const origName = decodeUploadFilename(file.originalname || '');
 
     // 收集待写入的文件内容（.md 为 utf8 文本；.db 为 base64 编码二进制）
-    const pending: Array<{ name: string; content: string; bytes: number }> = [];
-    const pushFile = (name: string, content: string, bytes: number) => {
-      pending.push({ name, content, bytes });
+    const pending: Array<{ name: string; content: string; bytes: number; mtimeMs?: number }> = [];
+    const pushFile = (name: string, content: string, bytes: number, mtimeMs?: number) => {
+      pending.push({ name, content, bytes, mtimeMs });
     };
 
     const isArchive = /\.tar\.gz$|\.tgz$|\.tar$|\.zip$/i.test(origName);
@@ -2547,12 +2611,12 @@ export function createAdminRouter(cfg: Config): Router {
         res.status(400).json({ code: 1001, message: files.error });
         return;
       }
-      for (const [name, content] of Object.entries(files)) {
-        // extractArchive 已按扩展名：.db → base64，.md → utf8
+      for (const [name, entry] of Object.entries(files)) {
+        // extractArchive 已按扩展名：.db → base64，.md → utf8；同时返回归档内原始 mtime
         const bytes = name.endsWith('.db')
-          ? Buffer.from(content, 'base64').length
-          : Buffer.byteLength(content, 'utf8');
-        pushFile(name, content, bytes);
+          ? Buffer.from(entry.content, 'base64').length
+          : Buffer.byteLength(entry.content, 'utf8');
+        pushFile(name, entry.content, bytes, entry.mtimeMs ?? undefined);
       }
     } else {
       res.status(400).json({ code: 1001, message: '不支持的文件类型。支持 .md / .db / .xmind / .tar / .tar.gz / .tgz / .zip' });
@@ -2603,7 +2667,7 @@ export function createAdminRouter(cfg: Config): Router {
 
     for (const p of pending) {
       try {
-        const safe = saveMemory(cfg.sys.data_dir, p.name, p.content);
+        const safe = saveMemory(cfg.sys.data_dir, p.name, p.content, p.mtimeMs);
         uploaded.push(safe);
       } catch { /* skip invalid */ }
     }
@@ -2980,7 +3044,7 @@ export function createAdminRouter(cfg: Config): Router {
 
   // ---- 缓存管理（仅管理员，前端 tab「缓存管理」） ----
 
-  // 刷新提示词内存缓存：重新扫描 prompts/ 并同步访问路径表，用于异常情况下的兜底
+  // 刷新提示词内存缓存：重新扫描 prompts/ 并同步服务目录表，用于异常情况下的兜底
   router.post('/admin/cache/prompt-refresh', (_req: Request, res: Response) => {
     const pfs = rescanPromptsDir();
     syncInterfacesFromPrompts(pfs.map(pf => ({ filename: pf.filename, path: pf.path, name: pf.name, mtimeMs: pf.mtimeMs })));

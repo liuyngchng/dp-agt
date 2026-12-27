@@ -5,7 +5,7 @@
  * 支持 .md（业务知识 Markdown）与 .db（如历史拟办意见 SQLite 库）。
  * 通过 CLAUDE.md 中的索引注入，Claude 处理任务时按需 Read 读取完整内容。
  */
-import { readFileSync, readdirSync, statSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
 import { join, basename, extname } from 'node:path';
 
 export interface MemoryItem {
@@ -135,8 +135,9 @@ export function getMemory(dataDir: string, filename: string): { content: string;
   }
 }
 
-/** 写入记忆文件（同名覆盖）。`.md` 按 utf8 文本写；`.db` 按 base64 解码后写二进制。 */
-export function saveMemory(dataDir: string, filename: string, content: string): string {
+/** 写入记忆文件（同名覆盖）。`.md` 按 utf8 文本写；`.db` 按 base64 解码后写二进制。
+ *  mtimeMs 可选：传入时写盘后用 utimesSync 还原归档内原始修改时间。 */
+export function saveMemory(dataDir: string, filename: string, content: string, mtimeMs?: number): string {
   ensureMemoryDir(dataDir);
   const safe = sanitizeFilename(filename);
   if (!safe) throw new Error('非法文件名: ' + filename);
@@ -146,6 +147,9 @@ export function saveMemory(dataDir: string, filename: string, content: string): 
     writeFileSync(full, Buffer.from(content, 'base64'));
   } else {
     writeFileSync(full, content, 'utf8');
+  }
+  if (mtimeMs) {
+    try { utimesSync(full, new Date(mtimeMs), new Date(mtimeMs)); } catch { /* 无效则保留写盘时间 */ }
   }
   return safe;
 }

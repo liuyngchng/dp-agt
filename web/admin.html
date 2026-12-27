@@ -15,7 +15,7 @@
 <div class="container">
     <header>
         <h1><i class="fas fa-robot"></i> <span id="sysNameHeader">AI 数字员工</span></h1>
-        <p>系统管理 &middot; 运行监控</p>
+        <p>系统管理 &middot; 运行状态</p>
         <div class="header-actions">
             <button class="header-btn" onclick="openChangePwd()"><i class="fas fa-key"></i> 修改密码</button>
             <button class="header-btn" onclick="doLogout()"><i class="fas fa-sign-out-alt"></i> 退出登录</button>
@@ -26,39 +26,39 @@
         <nav class="cfg-sidebar" id="cfgSidebar"></nav>
 
         <div class="cfg-content">
-            <!-- ========== 访问路径 ========== -->
+            <!-- ========== 服务目录 ========== -->
             <div class="cfg-section" id="section-paths">
-                <h2><i class="fas fa-list"></i> 访问路径</h2>
+                <h2><i class="fas fa-list"></i> 服务目录</h2>
 
                 <div class="table-scroll">
                     <table class="result-table">
-                        <thead><tr><th class="col-seq">序号</th><th class="col-func">功能</th><th>访问路径</th><th>更新时间</th><th class="col-action">预览</th></tr></thead>
+                        <thead><tr><th class="col-seq">序号</th><th class="col-func">服务项目</th><th>服务路径</th><th>更新时间</th><th class="col-action">预览</th></tr></thead>
                         <tbody id="ifacesTbody"><tr><td colspan="5" style="text-align:center;color:#999;">加载中...</td></tr></tbody>
                     </table>
                 </div>
             </div>
 
-            <!-- ========== 模板管理 ========== -->
+            <!-- ========== 岗位配置 ========== -->
             <div class="cfg-section" id="section-interfaces">
-                <h2><i class="fas fa-brain"></i> 模板管理</h2>
-                <p>提示词统一存放在 <code>prompts/</code> 目录，通过文件包上传 / 下载离线编辑。配置项（接口地址、密钥等）通过 CSV 单向上传，加密存储。</p>
+                <h2><i class="fas fa-briefcase"></i> 岗位配置</h2>
+                <p>为数字员工定义具体业务岗位：工作职责通过提示词（<code>prompts/</code> 目录）定义，工作环境通过系统变量（CSV 配置）接入接口地址、密钥等资源。</p>
 
                 <!-- 横向子 tab -->
                 <div class="sub-tabs" style="display:flex;gap:8px;margin:20px 0 24px;border-bottom:2px solid #eef1f6;">
-                    <button type="button" class="sub-tab active" data-subtab="templates" onclick="switchInterfaceTab('templates')"><i class="fas fa-file-code"></i> 提示词预览</button>
-                    <button type="button" class="sub-tab" data-subtab="placeholder-preview" onclick="switchInterfaceTab('placeholder-preview')"><i class="fas fa-key"></i> 系统变量预览</button>
-                    <button type="button" class="sub-tab" data-subtab="manage" onclick="switchInterfaceTab('manage')"><i class="fas fa-file-archive"></i> 提示词配置</button>
-                    <button type="button" class="sub-tab" data-subtab="placeholders" onclick="switchInterfaceTab('placeholders')"><i class="fas fa-file-csv"></i> 系统变量配置</button>
+                    <button type="button" class="sub-tab active" data-subtab="templates" onclick="switchInterfaceTab('templates')"><i class="fas fa-file-code"></i> 职责预览</button>
+                    <button type="button" class="sub-tab" data-subtab="placeholder-preview" onclick="switchInterfaceTab('placeholder-preview')"><i class="fas fa-key"></i> 环境预览</button>
+                    <button type="button" class="sub-tab" data-subtab="manage" onclick="switchInterfaceTab('manage')"><i class="fas fa-file-archive"></i> 职责配置</button>
+                    <button type="button" class="sub-tab" data-subtab="placeholders" onclick="switchInterfaceTab('placeholders')"><i class="fas fa-file-csv"></i> 环境配置</button>
                 </div>
 
-                <!-- Tab 1：提示词预览 -->
+                <!-- Tab 1：职责预览 -->
                 <div class="sub-panel active" id="sub-templates">
                     <div id="previewWrap" style="display:none;">
                         <div id="previewFiles" class="prompt-file-list"></div>
                     </div>
                 </div>
 
-                <!-- Tab 2：系统变量预览（只读，展示已配置 key） -->
+                <!-- Tab 2：环境预览（只读，展示已配置 key） -->
                 <div class="sub-panel" id="sub-placeholder-preview">
                     <div style="margin-bottom:12px;">
                         <button type="button" class="cfg-btn" onclick="copyAllConfigKeys()"><i class="fas fa-copy"></i> 复制全部</button>
@@ -67,9 +67,9 @@
                     <div id="configKeysEmpty" style="color:#999;padding:24px;text-align:center;display:none;">暂无配置项</div>
                 </div>
 
-                <!-- Tab 3：提示词配置 -->
+                <!-- Tab 3：职责配置 -->
                 <div class="sub-panel" id="sub-manage">
-                    <p style="color:#888;font-size:0.82rem;margin:0 0 12px;">文件包目录结构即访问路径。例如 <code>doc/classify.md</code> → 访问路径 <code>doc/classify</code>。新建 <code>hr/recruit.md</code> 即自动生成 <code>hr/recruit</code> 入口。<code>claude-md.md</code> 和 <code>sections/</code> 不作为访问路径。支持格式：<code>.tar</code> / <code>.tar.gz</code> / <code>.tgz</code> / <code>.zip</code></p>
+                    <p style="color:#888;font-size:0.82rem;margin:0 0 12px;">文件包目录结构即服务路径。例如 <code>doc/classify.md</code> → 服务路径 <code>doc/classify</code>。新建 <code>hr/recruit.md</code> 即自动生成 <code>hr/recruit</code> 入口。<code>claude-md.md</code> 和 <code>sections/</code> 不作为服务路径。支持格式：<code>.tar</code> / <code>.tar.gz</code> / <code>.tgz</code> / <code>.zip</code></p>
                     <div style="margin-bottom:12px;">
                         <button class="cfg-btn" onclick="downloadTar()"><i class="fas fa-download"></i> 下载当前文件包</button>
                         <span style="color:#888;font-size:0.82rem;margin-left:12px;">首次使用时内置默认模板，上传后下载即为上次上传的内容</span>
@@ -101,7 +101,7 @@
                     </div>
                 </div>
 
-                <!-- Tab 4：系统变量配置（单条添加 + CSV 批量导入） -->
+                <!-- Tab 4：环境配置（单条添加 + CSV 批量导入） -->
                 <div class="sub-panel" id="sub-placeholders">
                     <p style="color:#888;font-size:0.82rem;margin:0 0 16px;">可在页面上直接添加全局环境变量，key 会以 <code>DP_</code> 前缀注入到 Agent 子进程环境变量（如 <code>current_organization_name</code> → <code>DP_CURRENT_ORGANIZATION_NAME</code>），并在每个新任务的 CLAUDE.md 中列出变量名与说明，Agent 可按需读取。</p>
                     <div class="cfg-two-col">
@@ -161,17 +161,11 @@
                 <!-- 横向子 tab -->
                 <div class="sub-tabs" style="display:flex;gap:8px;margin:20px 0 24px;border-bottom:2px solid #eef1f6;">
                     <button type="button" class="sub-tab active" data-subtab="list" onclick="switchMemoryTab('list')"><i class="fas fa-list"></i> 文件列表</button>
-                    <button type="button" class="sub-tab" data-subtab="upload" onclick="switchMemoryTab('upload')"><i class="fas fa-upload"></i> 文件上传</button>
+                    <button type="button" class="sub-tab" data-subtab="manage" onclick="switchMemoryTab('manage')"><i class="fas fa-cog"></i> 文件管理</button>
                 </div>
 
                 <!-- Tab 1：文件列表 -->
                 <div class="sub-panel active" id="sub-memory-list">
-                    <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
-                        <button class="cfg-btn cfg-btn-save" style="flex-shrink:0;" onclick="syncMemoryToRunners()"><i class="fas fa-sync-alt"></i> 同步</button>
-                        <button class="cfg-btn cfg-btn-warn" style="flex-shrink:0;" onclick="clearAllMemories()"><i class="fas fa-broom"></i> 清空</button>
-                        <button class="cfg-btn cfg-btn-reset" style="flex-shrink:0;" onclick="downloadMemory()"><i class="fas fa-download"></i> 下载</button>
-                        <span id="memorySyncResult" style="font-size:0.85rem;color:#888;flex:1;min-width:0;overflow-wrap:anywhere;">上传/删除后自动同步；新 session 生效。</span>
-                    </div>
                     <div class="table-scroll">
                         <table class="result-table">
                             <thead><tr><th class="col-seq">序号</th><th>文件名</th><th class="col-date">更新时间</th><th>大小</th><th class="col-action">操作</th></tr></thead>
@@ -180,8 +174,8 @@
                     </div>
                 </div>
 
-                <!-- Tab 2：文件上传 -->
-                <div class="sub-panel" id="sub-memory-upload">
+                <!-- Tab 2：文件管理 -->
+                <div class="sub-panel" id="sub-memory-manage">
                     <div style="display:flex;align-items:center;gap:12px;max-width:640px;">
                         <input type="file" id="memoryFileInput" accept=".md,.db,.xmind,.tar,.tar.gz,.tgz,.zip" style="display:none;">
                         <label for="memoryFileInput" class="file-btn"><i class="fas fa-folder-open"></i> 选择文件</label>
@@ -189,6 +183,14 @@
                         <button class="cfg-btn cfg-btn-save" onclick="uploadMemory()"><i class="fas fa-upload"></i> 上传</button>
                     </div>
                     <div id="memoryResult" style="margin-top:12px;"></div>
+
+                    <div style="display:flex;align-items:center;gap:12px;margin-top:24px;padding-top:20px;border-top:1px solid #eef1f6;">
+                        <button class="cfg-btn cfg-btn-save" style="flex-shrink:0;" onclick="syncMemoryToRunners()"><i class="fas fa-sync-alt"></i> 同步</button>
+                        <button class="cfg-btn cfg-btn-warn" style="flex-shrink:0;" onclick="clearAllMemories()"><i class="fas fa-broom"></i> 清空</button>
+                        <button class="cfg-btn cfg-btn-reset" style="flex-shrink:0;" onclick="downloadMemory()"><i class="fas fa-download"></i> 下载</button>
+                        <span id="memorySyncResult" style="font-size:0.85rem;color:#888;flex:1;min-width:0;overflow-wrap:anywhere;">上传/删除后自动同步；新 session 生效。</span>
+                    </div>
+                    <p id="memorySummary" style="font-size:0.85rem;color:#888;margin-top:12px;">加载中…</p>
                 </div>
 
                 <!-- 记忆文件编辑弹窗（预览 + 在线编辑，沿用提示词编辑交互） -->
@@ -213,17 +215,17 @@
                 </div>
             </div>
 
-            <!-- ========== 操作模拟 ========== -->
+            <!-- ========== 服务试用 ========== -->
             <div class="cfg-section" id="section-simulate">
-                <h2><i class="fas fa-flask"></i> 操作模拟</h2>
+                <h2><i class="fas fa-flask"></i> 服务试用</h2>
 
                 <div class="sim-layout">
                     <div class="sim-input">
                         <div class="form-g" style="display:flex;align-items:flex-end;gap:12px;">
                             <div style="flex:1;max-width:420px;">
-                                <label>选择访问路径 <span style="color:#e53935;">*</span></label>
+                                <label>选择服务 <span style="color:#e53935;">*</span></label>
                                 <select id="simIface" required>
-                                    <option value="">-- 请选择访问路径 --</option>
+                                    <option value="">-- 请选择服务 --</option>
                                 </select>
                             </div>
                             <button id="simSubmit" class="cfg-btn cfg-btn-save" style="flex-shrink:0;">
@@ -246,9 +248,9 @@
                 </div>
             </div>
 
-            <!-- ========== 任务监控 ========== -->
+            <!-- ========== 过程跟踪 ========== -->
             <div class="cfg-section" id="section-tasks">
-                <h2><i class="fas fa-list-alt"></i> 任务监控</h2>
+                <h2><i class="fas fa-list-alt"></i> 过程跟踪</h2>
                 <div style="display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap;align-items:flex-end;">
                     <div class="form-g" style="margin-bottom:0;flex:1;min-width:220px;max-width:610px;display:flex;align-items:center;gap:8px;">
                         <input type="text" id="tasksTaskId" placeholder="输入 Task ID" style="flex:1;">
@@ -262,7 +264,7 @@
                 </div>
                 <div class="table-scroll" id="tasksTableWrap">
 <table class="result-table" id="tasksTable">
-                    <thead id="tasksThead"><tr><th class="col-seq">序号</th><th class="col-title">标题</th><th>访问路径</th><th>状态</th><th class="col-date">开始时间</th><th class="col-date">完成时间</th><th class="col-action">跟踪</th></tr></thead>
+                    <thead id="tasksThead"><tr><th class="col-seq">序号</th><th class="col-title">任务标题</th><th>服务路径</th><th>状态</th><th class="col-date">开始时间</th><th class="col-date">完成时间</th><th class="col-action">过程跟踪</th></tr></thead>
                     <tbody id="tasksTbody"><tr><td colspan="7" style="text-align:center;color:#999;">加载中...</td></tr></tbody>
                 </table>
 </div>
@@ -284,7 +286,7 @@
                     <div class="modal-sm">
                         <h3><i class="fas fa-redo"></i> 重跑任务</h3>
                         <div style="font-size:0.88rem;color:#555;margin:12px 0 18px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                            <span style="color:#888;">访问路径</span>
+                            <span style="color:#888;">服务路径</span>
                             <code id="rerunPath" style="background:#f5f6fa;padding:2px 8px;border-radius:4px;border:1px solid #e3e8ef;">-</code>
                             <span id="rerunName" style="color:#999;font-size:0.82rem;"></span>
                         </div>
@@ -320,7 +322,7 @@
                             <button type="button" id="streamExportBtn" class="cfg-btn cfg-btn-sm" onclick="exportStreamMD()" style="margin-left:auto;"><i class="fas fa-download"></i> 导出</button>
                             <button type="button" class="cfg-btn-sm" onclick="closeStreamModal()"><i class="fas fa-times"></i> 关闭</button>
                         </h3>
-                        <pre id="streamMessages" class="stream-terminal term-box" style="margin-top:14px;"></pre>
+                        <div id="streamMessages" class="stream-terminal term-box" style="margin-top:14px;"></div>
                     </div>
                 </div>
 
@@ -340,13 +342,17 @@
                             <input type="text" id="chatInput" placeholder="输入消息，回车发送..."
                                 style="flex:1;background:transparent;border:none;outline:none;color:#d4d4d4;font-family:'SF Mono','Cascadia Code','Consolas','Monaco',monospace;font-size:0.85rem;padding:2px 0;caret-color:#4ec9b0;"
                                 onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendChatMessage();}">
+                            <button type="button" id="chatStopBtn" onclick="stopChat()" title="停止执行"
+                                style="display:none;margin-left:10px;background:#c0392b;color:#fff;border:1px solid #e74c3c;border-radius:6px;padding:5px 12px;font-size:0.8rem;cursor:pointer;">
+                                <i class="fas fa-stop"></i>
+                            </button>
                         </div>
                     </div>
                 </div>
 
-                <!-- ========== 任务审查 ========== -->
+                <!-- ========== 结果审查 ========== -->
                 <div class="cfg-section" id="section-audit">
-                    <h2><i class="fas fa-search"></i> 任务审查</h2>
+                    <h2><i class="fas fa-search"></i> 结果审查</h2>
                     
                     <div style="display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap;align-items:flex-end;">
                         <div class="form-g" style="margin-bottom:0;flex:1;min-width:220px;max-width:610px;display:flex;align-items:center;gap:8px;">
@@ -370,7 +376,7 @@
 
                     <div class="table-scroll" id="auditTableWrap">
 <table class="result-table" id="auditTable">
-                        <thead id="auditThead"><tr><th class="col-seq">序号</th><th class="col-title">标题</th><th>访问路径</th><th>状态</th><th class="col-date">创建时间</th><th class="col-action">时间线</th></tr></thead>
+                        <thead id="auditThead"><tr><th class="col-seq">序号</th><th class="col-title">任务标题</th><th>服务路径</th><th>状态</th><th class="col-date">创建时间</th><th class="col-action">时间线</th></tr></thead>
                         <tbody id="auditTbody"><tr><td colspan="7" style="text-align:center;color:#999;">加载中...</td></tr></tbody>
                     </table>
 </div>
@@ -437,9 +443,9 @@
                     </div>
                 </div>
 
-                <!-- ========== 运行监控 ========== -->
+                <!-- ========== 运行状态 ========== -->
                 <div class="cfg-section" id="section-monitor">
-                    <h2><i class="fas fa-heartbeat"></i> 运行监控</h2>
+                    <h2><i class="fas fa-heartbeat"></i> 运行状态</h2>
                     <div id="monitorSummary" style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:20px;"></div>
                     <div id="monitorControl" style="margin-bottom:20px;"></div>
                     <div id="monitorRunnerList" style="margin-bottom:20px;"></div>
@@ -474,7 +480,7 @@
                         <div class="form-g" style="max-width:610px;">
                             <label>任务展示字段（标题）</label>
                             <input type="text" id="displayField" placeholder="例如 form_data.标题，留空 = 不显示标题列" style="width:100%;">
-                            <div style="color:#888;font-size:0.8rem;margin-top:6px;">任务监控 / 审查列表中「标题」列取该字段值；未配置时整列隐藏。</div>
+                            <div style="color:#888;font-size:0.8rem;margin-top:6px;">过程跟踪 / 结果审查列表中「标题」列取该字段值；未配置时整列隐藏。</div>
                         </div>
 
                         <h3 style="margin-top:24px;border-top:1px solid #e0e3e8;padding-top:20px;">对外 API 认证</h3>
@@ -571,7 +577,7 @@
                             <div class="cfg-col">
                                 <h4 class="cfg-col-title"><i class="fas fa-file-code"></i> 提示词</h4>
                                 <button class="cfg-btn" onclick="refreshPromptCache()"><i class="fas fa-sync-alt"></i> 刷新</button>
-                                <p style="font-size:0.82rem;color:#888;margin:12px 0 0;">重新扫描 <code>prompts/</code> 目录并刷新内存缓存与访问路径列表，用于异常情况下磁盘与缓存不一致时的兜底。</p>
+                                <p style="font-size:0.82rem;color:#888;margin:12px 0 0;">重新扫描 <code>prompts/</code> 目录并刷新内存缓存与服务目录列表，用于异常情况下磁盘与缓存不一致时的兜底。</p>
                             </div>
                         </div>
                     </div>
@@ -625,7 +631,7 @@
                 </div>
             </div>
 
-            <!-- 提示词模板预览弹窗（置于所有 section 外层，普通用户访问路径 tab 也可预览） -->
+            <!-- 提示词模板预览弹窗（置于所有 section 外层，普通用户服务目录 tab 也可预览） -->
             <div id="promptPreviewModal" class="modal-overlay" onclick="if(event.target===this)closePromptPreview()">
                 <div class="modal-lg" style="display:flex;flex-direction:column;">
                     <h3 style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
