@@ -3307,6 +3307,8 @@ function renderSessionsPage(list) {
 
 // 会话工作目录文件浏览
 let _sessionFilesSessionId = '';
+// 当前预览文件的相对路径（供 PDF 下载按钮使用）
+let _previewRelPath = '';
 // 文件预览 iframe 加载兜底 timer（快速切换文件时清除旧 timer，避免错乱）
 let _previewLoadTimer = null;
 // 预览请求序号：每次打开预览自增，旧请求的异步回调据此判断是否已过期
@@ -3449,6 +3451,7 @@ function _resetPdfViewer() {
 function _bindPdfToolbar() {
     const zin = document.getElementById('pdfZoomIn');
     const zout = document.getElementById('pdfZoomOut');
+    const dbtn = document.getElementById('pdfDownloadBtn');
     const wrap = document.getElementById('pdfCanvasWrap');
     if (zin && !zin._bound) {
         zin._bound = true;
@@ -3464,6 +3467,12 @@ function _bindPdfToolbar() {
             document.getElementById('pdfZoomLabel').textContent = Math.round(_pdfScale * 100) + '%';
             _rerenderAllPdfPages();
         });
+        if (dbtn) {
+            dbtn.addEventListener('click', () => {
+                if (!_sessionFilesSessionId || !_previewRelPath) return;
+                window.location.href = API + '/sessions/' + encodeURIComponent(_sessionFilesSessionId) + '/file-raw?path=' + encodeURIComponent(_previewRelPath) + '&download=1';
+            });
+        }
         if (wrap) {
             wrap.addEventListener('scroll', _pdfScrollTick, { passive: true });
         }
@@ -3629,6 +3638,7 @@ function closeSessionFiles() {
 
 async function previewSessionFile(relPath) {
     if (!_sessionFilesSessionId) return;
+    _previewRelPath = relPath;
     // 自增序号，使上一次预览尚未完成的异步回调（fetch/onload/timeout）作废
     const seq = ++_previewSeq;
     if (_previewLoadTimer) { clearTimeout(_previewLoadTimer); _previewLoadTimer = null; }
@@ -3747,6 +3757,7 @@ async function previewSessionFile(relPath) {
 function closeSessionFilePreview() {
     if (_previewLoadTimer) { clearTimeout(_previewLoadTimer); _previewLoadTimer = null; }
     _previewSeq++; // 使进行中的预览异步回调作废
+    _previewRelPath = '';
     _resetPdfViewer();
     document.getElementById('sessionFilePreviewModal').classList.remove('show');
 }

@@ -989,8 +989,10 @@ export function createAdminRouter(cfg: Config): Router {
 
       log.info({ engine, session_id: session.session_id, path: relPath, src_size: fileBuf.length, pdf_size: pdfBuf.length }, 'file_preview_engine');
 
+      const asAttachment = req.query.download === '1' || req.query.download === 'true';
+      const pdfName = base.replace(/\.(doc|docx)$/i, '.pdf');
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(base.replace(/\.(doc|docx)$/i, '.pdf'))}`);
+      res.setHeader('Content-Disposition', `${asAttachment ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(pdfName)}`);
       res.setHeader('Content-Length', pdfBuf.length);
       res.setHeader('Cache-Control', 'no-store');
       res.end(pdfBuf);
