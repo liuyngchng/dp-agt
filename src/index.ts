@@ -94,6 +94,20 @@ const promptFiles = rescanPromptsDir();
 syncInterfacesFromPrompts(promptFiles.map(pf => ({ filename: pf.filename, path: pf.path, name: pf.name, mtimeMs: pf.mtimeMs })));
 log.info({ count: promptFiles.length, paths: promptFiles.map(pf => pf.path) }, 'interfaces_synced_from_prompts');
 
+// 每 2 小时全量重扫 prompts/ 缓存：兜底对齐磁盘（清理已删除文件、发现新增文件）。
+// 单次任务读取已通过 loadPromptFromDisk 的 mtime 对比保证最新，此处仅处理「目录级」变化。
+const PROMPT_RESCAN_INTERVAL_MS = 2 * 60 * 60 * 1000;
+setInterval(() => {
+  try {
+    const pfs = rescanPromptsDir();
+    syncInterfacesFromPrompts(pfs.map(pf => ({ filename: pf.filename, path: pf.path, name: pf.name, mtimeMs: pf.mtimeMs })));
+    log.info({ count: pfs.length }, 'prompts_cache_rescan_done');
+  } catch (err) {
+    log.warn({ error: String(err) }, 'prompts_cache_rescan_error');
+  }
+}, PROMPT_RESCAN_INTERVAL_MS);
+log.info({ intervalMs: PROMPT_RESCAN_INTERVAL_MS }, 'prompts_cache_rescan_scheduled');
+
 // 初始化 runner 调度器（无远端 runner 配置时退化为本进程执行）
 initDispatcher(cfg);
 log.info({ remoteRunners: runnerCount() }, 'dispatcher_ready');
