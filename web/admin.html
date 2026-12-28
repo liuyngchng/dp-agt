@@ -79,26 +79,9 @@
                         <label for="tarFileInput" class="file-btn"><i class="fas fa-folder-open"></i> 选择文件</label>
                         <span class="file-name" id="tarFileName" style="flex:1;">未选择文件</span>
                         <button class="cfg-btn cfg-btn-save" onclick="uploadTar()"><i class="fas fa-upload"></i> 上传</button>
+                        <button class="cfg-btn cfg-btn-save" onclick="openNewPromptFile()"><i class="fas fa-plus"></i> 新建</button>
                     </div>
                     <div id="tarResult" style="margin-top:12px;"></div>
-
-                    <div style="margin-top:24px;border-top:1px solid #eef1f6;padding-top:16px;">
-                        <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
-                            <h4 style="margin:0;font-size:0.9rem;color:#2c3e50;"><i class="fas fa-history"></i> 上传批次历史（整批回滚）</h4>
-                            <button type="button" class="cfg-btn cfg-btn-reset" onclick="loadPromptBatches()" style="margin-left:auto;"><i class="fas fa-rotate"></i> 刷新</button>
-                        </div>
-                        <div id="promptBatchesWrap" style="overflow-x:auto;">
-                            <table class="cfg-table">
-                                <thead><tr>
-                                    <th style="width:180px;">上传时间</th>
-                                    <th>文件数</th>
-                                    <th>标签</th>
-                                    <th style="width:120px;">操作</th>
-                                </tr></thead>
-                                <tbody id="promptBatchesTbody"><tr><td colspan="4" style="text-align:center;color:#999;padding:16px;">加载中...</td></tr></tbody>
-                            </table>
-                        </div>
-                    </div>
                 </div>
 
                 <!-- Tab 4：环境配置（单条添加 + CSV 批量导入） -->
@@ -181,6 +164,7 @@
                         <label for="memoryFileInput" class="file-btn"><i class="fas fa-folder-open"></i> 选择文件</label>
                         <span class="file-name" id="memoryFileName" style="flex:1;">未选择文件</span>
                         <button class="cfg-btn cfg-btn-save" onclick="uploadMemory()"><i class="fas fa-upload"></i> 上传</button>
+                        <button class="cfg-btn cfg-btn-save" onclick="openNewMemoryFile()"><i class="fas fa-plus"></i> 新建</button>
                     </div>
                     <div id="memoryResult" style="margin-top:12px;"></div>
 
@@ -640,6 +624,38 @@
                         <tbody id="usersTbody"><tr><td colspan="5" style="text-align:center;color:#999;">加载中...</td></tr></tbody>
                     </table>
 </div>
+                </div>
+            </div>
+
+            <!-- 新建提示词模板弹窗 -->
+            <div id="newPromptFileModal" class="modal-overlay" onclick="if(event.target===this)closeNewPromptFile()">
+                <div class="modal-sm">
+                    <h3><i class="fas fa-plus"></i> 新建提示词模板</h3>
+                    <div class="form-g">
+                        <label>文件路径 <span style="color:#e53935;">*</span></label>
+                        <input type="text" id="newPromptFilePath" placeholder="如 hr/recruit.md" spellcheck="false">
+                        <div style="color:#888;font-size:0.78rem;margin-top:4px;">目录结构即服务路径，<code>doc/classify.md</code> → 访问路径 <code>doc/classify</code>。不支持 <code>claude-md.md</code>、<code>sections/</code>、<code>_</code> 前缀。</div>
+                    </div>
+                    <div class="modal-actions">
+                        <button type="button" class="cfg-btn cfg-btn-reset" onclick="closeNewPromptFile()"><i class="fas fa-times"></i> 取消</button>
+                        <button type="button" class="cfg-btn cfg-btn-save" onclick="createPromptFile()"><i class="fas fa-check"></i> 创建</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 新建记忆文件弹窗（置于 section 外层，避免被 display:none 隐藏） -->
+            <div id="newMemoryFileModal" class="modal-overlay" onclick="if(event.target===this)closeNewMemoryFile()">
+                <div class="modal-sm">
+                    <h3><i class="fas fa-plus"></i> 新建记忆文件</h3>
+                    <div class="form-g">
+                        <label>文件名 <span style="color:#e53935;">*</span></label>
+                        <input type="text" id="newMemoryFilename" placeholder="如 business_rules.md" spellcheck="false">
+                        <div style="color:#888;font-size:0.78rem;margin-top:4px;">仅支持 <code>.md</code> 文本记忆，<code>.db</code> 二进制库请通过上传导入。</div>
+                    </div>
+                    <div class="modal-actions">
+                        <button type="button" class="cfg-btn cfg-btn-reset" onclick="closeNewMemoryFile()"><i class="fas fa-times"></i> 取消</button>
+                        <button type="button" class="cfg-btn cfg-btn-save" onclick="createMemoryFile()"><i class="fas fa-check"></i> 创建</button>
+                    </div>
                 </div>
             </div>
 

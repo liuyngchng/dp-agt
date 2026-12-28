@@ -2266,7 +2266,7 @@ export function createAdminRouter(cfg: Config): Router {
     });
   });
 
-  /** 在线保存单个 .md。base_hash 用于并发冲突检测；force=true 时跳过校验强制覆盖。 */
+  /** 在线保存单个 .md（新建或更新）。base_hash 用于并发冲突检测；force=true 时跳过校验强制覆盖。 */
   router.put('/admin/prompt-file', (req: Request, res: Response) => {
     const { file, content, base_hash, force } = req.body as {
       file?: string; content?: string; base_hash?: string; force?: boolean;
@@ -2280,22 +2280,34 @@ export function createAdminRouter(cfg: Config): Router {
       res.status(400).json({ code: 1001, message: '缺少 content' });
       return;
     }
-    if (!existsSync(fullPath)) {
-      res.status(404).json({ code: 1001, message: '文件不存在' });
-      return;
+
+    const isNew = !existsSync(fullPath);
+    let currentContent = '';
+
+    // 已存在文件：乐观锁冲突检测
+    if (!isNew) {
+      currentContent = readFileSync(fullPath, 'utf8');
+      const currentHash = createHash('sha256').update(currentContent, 'utf8').digest('hex');
+
+      if (!force && base_hash && base_hash !== currentHash) {
+        res.status(409).json({
+          code: 1001,
+          message: '文件已被他人修改，保存失败',
+          data: { file, content: currentContent, hash: currentHash },
+        });
+        return;
+      }
     }
 
-    const current = readFileSync(fullPath, 'utf8');
-    const currentHash = createHash('sha256').update(current, 'utf8').digest('hex');
-
-    // 乐观锁：保存前内容已被他人/上传包改动，且未显式强制覆盖 → 409 返回服务端最新内容
-    if (!force && base_hash && base_hash !== currentHash) {
-      res.status(409).json({
-        code: 1001,
-        message: '文件已被他人修改，保存失败',
-        data: { file, content: current, hash: currentHash },
-      });
-      return;
+    // 新建文件：确保父目录存在
+    if (isNew) {
+      try {
+        mkdirSync(join(fullPath, '..'), { recursive: true });
+      } catch (err) {
+        log.error({ file, err }, 'prompt_file_mkdir_failed');
+        res.status(500).json({ code: 1001, message: '无法创建目录，请检查服务端权限' });
+        return;
+      }
     }
 
     try {
@@ -2306,25 +2318,26 @@ export function createAdminRouter(cfg: Config): Router {
       return;
     }
 
-    // 刷新内存缓存 + 同步 DB 标题（文件内容与标题若变了，下一任务立即生效）
+    // 刷新内存缓存 + 同步 DB 标题
     const pfs = rescanPromptsDir();
     syncInterfacesFromPrompts(pfs.map(pf => ({ filename: pf.filename, path: pf.path, name: pf.name, mtimeMs: pf.mtimeMs })));
 
     const cu = getCurrentUser(req);
     const ip = clientIp(req);
-    // 记录「改动前」旧内容（首次改动即形成基线，可回滚到修改前）
-    promptVersionStore.add({
-      file: file!, content: current, source: 'edit', by: cu?.uname ?? null, from_ip: ip,
-    });
+    if (!isNew) {
+      // 更新：记录「改动前」旧内容（首次改动即形成基线，可回滚到修改前）
+      promptVersionStore.add({
+        file: file!, content: currentContent, source: 'edit', by: cu?.uname ?? null, from_ip: ip,
+      });
+    }
     // 记录「改动后」新内容（内容与上一版一致会自动去重跳过）
     promptVersionStore.add({
       file: file!, content, source: 'edit', by: cu?.uname ?? null, from_ip: ip,
     });
-    // 脱敏：只记文件路径与操作人，不落内容
-    log.info({ by: cu?.uname, from_ip: ip, file, force: !!force }, 'prompt_file_updated');
+    log.info({ by: cu?.uname, from_ip: ip, file, isNew, force: !!force }, isNew ? 'prompt_file_created' : 'prompt_file_updated');
     res.json({
       code: 0,
-      message: '保存成功',
+      message: isNew ? '创建成功，下一个新任务生效' : '保存成功',
       data: { file, hash: createHash('sha256').update(content, 'utf8').digest('hex') },
     });
   });
@@ -2485,7 +2498,7 @@ export function createAdminRouter(cfg: Config): Router {
     });
   });
 
-  // 在线保存单个记忆 .md 文件（乐观锁：基于内容哈希的冲突检测，同提示词编辑）
+  // 在线保存单个记忆 .md 文件（新建或更新；乐观锁：基于内容哈希的冲突检测，同提示词编辑）
   // 仅支持 .md 文本编辑；.db 为二进制，不支持在线编辑。
   router.put('/admin/memory/:filename', async (req: Request, res: Response) => {
     const filename = req.params.filename;
@@ -2502,20 +2515,24 @@ export function createAdminRouter(cfg: Config): Router {
     }
 
     const current = getMemory(cfg.sys.data_dir, filename);
-    if (current === null || current.kind !== 'md') {
-      res.status(404).json({ code: 1001, message: '记忆文件不存在' });
+    const isNew = current === null;
+
+    // 已存在文件：乐观锁冲突检测
+    if (!isNew && current!.kind !== 'md') {
+      res.status(400).json({ code: 1001, message: '仅支持编辑 .md 记忆文件' });
       return;
     }
 
-    const currentHash = createHash('sha256').update(current.content, 'utf8').digest('hex');
-    // 乐观锁：保存前内容已被他人/上传包改动，且未显式强制覆盖 → 409 返回服务端最新内容
-    if (!force && base_hash && base_hash !== currentHash) {
-      res.status(409).json({
-        code: 1001,
-        message: '文件已被他人修改，保存失败',
-        data: { filename, content: current.content, hash: currentHash },
-      });
-      return;
+    if (!isNew) {
+      const currentHash = createHash('sha256').update(current!.content, 'utf8').digest('hex');
+      if (!force && base_hash && base_hash !== currentHash) {
+        res.status(409).json({
+          code: 1001,
+          message: '文件已被他人修改，保存失败',
+          data: { filename, content: current!.content, hash: currentHash },
+        });
+        return;
+      }
     }
 
     // 规模校验：与上传保持一致（单文件 ≤ 100KB，总量 ≤ 2MB）
@@ -2537,7 +2554,7 @@ export function createAdminRouter(cfg: Config): Router {
 
     const safe = saveMemory(cfg.sys.data_dir, filename, content);
     const cu = getCurrentUser(req);
-    log.info({ by: cu?.uname, from_ip: clientIp(req), filename: safe, force: !!force }, 'memory_updated');
+    log.info({ by: cu?.uname, from_ip: clientIp(req), filename: safe, isNew, force: !!force }, isNew ? 'memory_created' : 'memory_updated');
 
     // 保存后自动全量推送到所有已配置的 runner（新 session 才生效；失败不阻塞保存结果）
     try {
@@ -2548,7 +2565,7 @@ export function createAdminRouter(cfg: Config): Router {
 
     res.json({
       code: 0,
-      message: '保存成功',
+      message: isNew ? '创建成功，下一个新任务生效' : '保存成功',
       data: { filename: safe, hash: createHash('sha256').update(content, 'utf8').digest('hex') },
     });
   });

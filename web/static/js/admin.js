@@ -544,6 +544,50 @@ function renderSyncResult(d) {
     return html;
 }
 
+// ==== 新建记忆文件 ====
+function openNewMemoryFile() {
+    document.getElementById('newMemoryFilename').value = '';
+    document.getElementById('newMemoryFileModal').classList.add('show');
+}
+
+function closeNewMemoryFile() {
+    document.getElementById('newMemoryFileModal').classList.remove('show');
+}
+
+async function createMemoryFile() {
+    let filename = document.getElementById('newMemoryFilename').value.trim();
+    if (!filename) return toast('请输入文件名', 'error');
+    if (!/\.md$/i.test(filename)) return toast('文件名必须以 .md 结尾', 'error');
+
+    // 已存在的文件不允许「新建」：直接报错（编辑请走文件列表的编辑入口）
+    try {
+        const res = await fetch(API + '/memory/' + encodeURIComponent(filename) + '/content');
+        const json = await res.json();
+        if (json.code === 0) {
+            toast('文件「' + filename + '」已存在，不允许新建，请改用编辑', 'error');
+            return;
+        }
+    } catch (_) { /* 网络错误先放行，后端 create 校验会兜底 */ }
+
+    closeNewMemoryFile();
+
+    // 复用现有编辑弹窗：填入空内容，直接进入编辑态
+    _memoryEditState.filename = filename;
+    _memoryEditState.baseHash = '';
+    _memoryEditState.original = '';
+    _memoryEditState.viewMode = 'source';
+    _memoryEditState.editing = true;
+
+    document.getElementById('memoryModalTitle').innerHTML = '<i class="fas fa-file-alt"></i> ' + escHtml(filename) + ' <span style="color:#2e7d32;font-size:0.78rem;">（新建）</span>';
+    _memoryMdState.raw = '';
+    renderMemoryLayout();
+    document.getElementById('memoryContent').textContent = '';
+    document.getElementById('memoryEditor').value = '';
+    _applyMemoryView();
+    document.getElementById('memoryModal').classList.add('show');
+    setTimeout(function () { document.getElementById('memoryEditor').focus(); }, 100);
+}
+
 // ==== 记忆文件在线编辑（沿用提示词编辑交互：预览 / 编辑 / 乐观锁冲突检测） ====
 let _memoryEditState = { filename: '', baseHash: '', original: '', viewMode: 'render', editing: false };
 let _memoryMdState = { raw: '' };
@@ -1261,6 +1305,57 @@ function isEditablePromptFile(file) {
     }
     if (parts[parts.length - 1] === 'claude-md.md') return false;
     return true;
+}
+
+// ==== 新建提示词模板 ====
+function openNewPromptFile() {
+    document.getElementById('newPromptFilePath').value = '';
+    document.getElementById('newPromptFileModal').classList.add('show');
+}
+
+function closeNewPromptFile() {
+    document.getElementById('newPromptFileModal').classList.remove('show');
+}
+
+async function createPromptFile() {
+    const file = document.getElementById('newPromptFilePath').value.trim();
+    if (!file) return toast('请输入文件路径', 'error');
+    if (!/\.md$/.test(file)) return toast('文件名必须以 .md 结尾', 'error');
+    if (!isEditablePromptFile(file)) return toast('不支持该路径：排除 claude-md.md、sections/、_ 前缀', 'error');
+
+    // 已存在的文件不允许「新建」：直接报错（编辑请走文件列表的编辑入口）
+    try {
+        const res = await fetch(API + '/prompt-file?file=' + encodeURIComponent(file));
+        const json = await res.json();
+        if (json.code === 0) {
+            toast('文件「' + file + '」已存在，不允许新建，请改用编辑', 'error');
+            return;
+        }
+    } catch (_) { /* 网络错误先放行，后端 create 校验会兜底 */ }
+
+    closeNewPromptFile();
+
+    // 复用现有编辑弹窗：填入空内容 + 文件路径，直接进入编辑态
+    _promptEditState.file = file;
+    _promptEditState.baseHash = '';
+    _promptEditState.original = '';
+    _promptEditState.viewMode = 'source';
+    _promptEditState.editing = true;
+    _promptEditState.hasVars = false;
+    _promptEditState.readonly = false;
+
+    document.getElementById('promptPreviewTitle').innerHTML = '<i class="fas fa-file-code"></i> ' + escHtml(file) + ' <span style="color:#2e7d32;font-size:0.78rem;">（新建）</span>';
+    _promptMdState.raw = '';
+    renderPromptLayout();
+    document.getElementById('promptPreviewContent').textContent = '';
+    document.getElementById('promptPreviewEditor').value = '';
+    document.getElementById('promptPreviewEditor').disabled = false;
+    document.getElementById('promptPreviewVarsList').innerHTML = '';
+    document.getElementById('promptPreviewEditHint').innerHTML = '<span style="color:#888;font-size:0.78rem;">新文件保存即写入磁盘，目录不存在会自动创建，下一个新任务生效。</span>';
+
+    _applyPromptView();
+    document.getElementById('promptPreviewModal').classList.add('show');
+    setTimeout(function () { document.getElementById('promptPreviewEditor').focus(); }, 100);
 }
 
 // 按当前状态统一控制预览弹窗各元素的显隐
@@ -2141,6 +2236,7 @@ document.getElementById('streamModal').addEventListener('click', function(e) { i
 const MODAL_STACK = [
     { id: 'cfgModal', close: closeCfgModal },
     { id: 'memoryModal', close: closeMemoryModal },
+    { id: 'newMemoryFileModal', close: closeNewMemoryFile },
     { id: 'taskModal', close: closeTaskModal },
     { id: 'streamModal', close: closeStreamModal },
     { id: 'chatModal', close: closeChatModal },
@@ -2150,6 +2246,7 @@ const MODAL_STACK = [
     { id: 'sessionFilesModal', close: closeSessionFiles },
     { id: 'sessionFilePreviewModal', close: closeSessionFilePreview },
     { id: 'promptPreviewModal', close: closePromptPreview },
+    { id: 'newPromptFileModal', close: closeNewPromptFile },
     { id: 'promptHistoryModal', close: closePromptHistory },
 ];
 
@@ -2179,6 +2276,18 @@ document.addEventListener('keydown', function(e) {
         && ['cfgKeyInput', 'cfgValueInput', 'cfgNoteInput'].includes(e.target.id)) {
         e.preventDefault();
         addConfigItem();
+    }
+    // 新建提示词弹窗内按回车提交
+    if (e.key === 'Enter' && document.getElementById('newPromptFileModal').classList.contains('show')
+        && e.target.id === 'newPromptFilePath') {
+        e.preventDefault();
+        createPromptFile();
+    }
+    // 新建记忆弹窗内按回车提交
+    if (e.key === 'Enter' && document.getElementById('newMemoryFileModal').classList.contains('show')
+        && e.target.id === 'newMemoryFilename') {
+        e.preventDefault();
+        createMemoryFile();
     }
 });
 
