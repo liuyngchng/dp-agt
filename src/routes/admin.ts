@@ -2284,6 +2284,12 @@ export function createAdminRouter(cfg: Config): Router {
     const isNew = !existsSync(fullPath);
     let currentContent = '';
 
+    // 已存在文件：必须带 base_hash（编辑流程）才能更新，避免「新建」静默覆盖
+    if (!isNew && !force && !base_hash) {
+      res.status(400).json({ code: 1001, message: '文件已存在: ' + file });
+      return;
+    }
+
     // 已存在文件：乐观锁冲突检测
     if (!isNew) {
       currentContent = readFileSync(fullPath, 'utf8');
@@ -2520,6 +2526,12 @@ export function createAdminRouter(cfg: Config): Router {
     // 已存在文件：乐观锁冲突检测
     if (!isNew && current!.kind !== 'md') {
       res.status(400).json({ code: 1001, message: '仅支持编辑 .md 记忆文件' });
+      return;
+    }
+
+    // 已存在文件：必须带 base_hash（编辑流程）才能更新，避免「新建」静默覆盖
+    if (!isNew && !force && !base_hash) {
+      res.status(400).json({ code: 1001, message: '文件已存在: ' + filename });
       return;
     }
 

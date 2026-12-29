@@ -564,7 +564,7 @@ async function createMemoryFile() {
         const res = await fetch(API + '/memory/' + encodeURIComponent(filename) + '/content');
         const json = await res.json();
         if (json.code === 0) {
-            toast('文件「' + filename + '」已存在，不允许新建，请改用编辑', 'error');
+            toast('文件「' + filename + '」已存在', 'error');
             return;
         }
     } catch (_) { /* 网络错误先放行，后端 create 校验会兜底 */ }
@@ -1328,7 +1328,7 @@ async function createPromptFile() {
         const res = await fetch(API + '/prompt-file?file=' + encodeURIComponent(file));
         const json = await res.json();
         if (json.code === 0) {
-            toast('文件「' + file + '」已存在，不允许新建，请改用编辑', 'error');
+            toast('文件「' + file + '」已存在', 'error');
             return;
         }
     } catch (_) { /* 网络错误先放行，后端 create 校验会兜底 */ }
@@ -4477,7 +4477,7 @@ async function viewSession(sessionId, taskId, taskStatus) {
     _streamCount = 0;
 
     document.getElementById('streamModalTitle').innerHTML = '<i class="fas fa-comments"></i> 会话记录 <span style="font-weight:400;font-size:0.8rem;color:#888;">' + escHtml(sessionId) + '</span>';
-    document.getElementById('streamStatus').innerHTML = '<span style="color:#4b6cb7;"><i class="fas fa-spinner fa-spin"></i> 加载中...</span>';
+    document.getElementById('streamStatus').innerHTML = '';
     /* merged into title */
 
     const container = document.getElementById('streamMessages');
