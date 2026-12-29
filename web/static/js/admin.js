@@ -1817,11 +1817,11 @@ function renderTasksPage(list) {
         const filesBtn = (_isAdmin && hasSession)
             ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="event.stopPropagation();openSessionFiles('${escHtml(t.session_id)}')" title="工作目录"><i class="fas fa-folder-open"></i></button>`
             : '';
-        // 完成时间列：仅显示时间（按钮放在扩展行，左对齐到本列）
+        // 完成时间列：仅显示时间（停止/重跑按钮放在扩展行，左对齐到本列）
         const titleCell = showTitle
             ? `<td class="col-title"><span title="${escHtml(title)}" onclick="toggleRowDetail('${rid}')" style="cursor:pointer;color:#4b6cb7;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:4px;">${titleDisplay}</span></td>`
             : '';
-        // 扩展行：前面信息列合并，操作按钮跨「完成时间」+「过程跟踪」两列均匀分布
+        // 扩展行：前面信息列合并；操作按钮各归各列——停止/重跑在「完成时间」列左对齐，工作目录在「过程跟踪」列
         const infoCols = showTitle ? 4 : 3;
         return `<tr class="main-row">
             <td class="col-seq">${no}</td>
@@ -1841,11 +1841,15 @@ function renderTasksPage(list) {
                     <span><span class="audit-info-label">执行节点:</span> ${escHtml(t.runner_name || '本机')}</span>
                 </div>
             </td>
-            <td colspan="2" style="padding:4px 12px 8px;">
-                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;align-items:center;">
-                    <span style="justify-self:start;">${stopBtn}</span>
-                    <span style="justify-self:center;">${rerunBtn}</span>
-                    <span style="justify-self:end;">${filesBtn}</span>
+            <td style="padding:4px 12px 8px;">
+                <div style="display:flex;align-items:center;gap:8px;">
+                    <span>${stopBtn}</span>
+                    <span>${rerunBtn}</span>
+                </div>
+            </td>
+            <td style="padding:4px 12px 8px;">
+                <div style="display:flex;align-items:center;">
+                    <span>${filesBtn}</span>
                 </div>
             </td>
         </tr>`;
