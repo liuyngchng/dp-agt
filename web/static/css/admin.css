@@ -817,6 +817,12 @@ th.col-seq { text-align: center; }
     text-align: center !important;
 }
 
+/* 操作列（左对齐）— 用于「过程跟踪」表：按钮与列内容统一靠左 */
+.col-action-left {
+    white-space: nowrap;
+    text-align: left !important;
+}
+
 .cfg-btn-icon {
     padding: 5px 8px;
     font-size: 0.85rem;

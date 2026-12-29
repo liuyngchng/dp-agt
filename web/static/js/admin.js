@@ -1775,7 +1775,7 @@ function renderTasksHeader() {
     const thead = document.getElementById('tasksThead');
     const showTitle = !!_tasksDisplayField;
     const titleTh = showTitle ? '<th class="col-title">任务标题</th>' : '';
-    thead.innerHTML = '<tr><th class="col-seq">序号</th>' + titleTh + '<th>服务路径</th><th>状态</th><th class="col-date">开始时间</th><th class="col-date">完成时间</th><th class="col-action">过程跟踪</th></tr>';
+    thead.innerHTML = '<tr><th class="col-seq">序号</th>' + titleTh + '<th>服务路径</th><th>状态</th><th class="col-date">开始时间</th><th class="col-date">完成时间</th><th class="col-action-left">过程跟踪</th></tr>';
     return showTitle;
 }
 
@@ -1830,7 +1830,7 @@ function renderTasksPage(list) {
             <td>${statusText(t.status)}</td>
             <td class="col-date">${fmtTs(t.started_at)}</td>
             <td class="col-date">${fmtTs(t.finished_at)}</td>
-            <td class="col-action">${viewBtn}</td>
+            <td class="col-action-left">${viewBtn}</td>
         </tr>
         <tr class="row-detail" id="${rid}" style="display:none;">
             <td class="col-seq"></td>
