@@ -68,6 +68,23 @@ async function loadAgentStoreOverview() {
     }
 }
 
+// 刷新：按钮转菊花 + 重新加载概览与数据表
+async function refreshAgentStore() {
+    const btn = document.getElementById('agentStoreRefreshBtn');
+    if (!btn) return;
+    btn.disabled = true;
+    const icon = btn.querySelector('i');
+    const origClass = icon ? icon.className : 'fas fa-sync-alt';
+    if (icon) icon.className = 'fas fa-spinner fa-spin';
+    try {
+        await loadAgentStoreOverview();
+        await loadAgentStore(_agentStorePage || 1);
+    } finally {
+        if (icon) icon.className = origClass;
+        btn.disabled = false;
+    }
+}
+
 async function loadAgentStore(page) {
     page = page || 1;
     _agentStorePage = page;

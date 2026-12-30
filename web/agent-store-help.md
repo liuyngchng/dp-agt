@@ -10,8 +10,8 @@
 | `key` | 数据的键名，由提示词作者约定 | `示例结论` |
 | `value` | 存储的内容（纯文本或 `JSON`，最大 `100KB`） | 需要存储的数据文本 / `JSON` 对象 |
 | `{{agent_store_ns}}` | 提示词占位符，渲染为当前接口路径的点号形式 | `demo.write-demo` |
-| `$DP_AGENT_STORE_URL` | 注入给 Agent 的环境变量，数据共享接口地址；控制面下发，有默认值，可被控制面进程环境变量覆盖 | 默认 `https://dp-agt-control:20001/api/store` |
-| `$DP_AGENT_STORE_TOKEN` | 注入给 Agent 的环境变量，鉴权令牌；在管理后台「环境配置」配置 `agent_store.api_token` | 自动注入，Agent 直接用 |
+| `$DP_AGENT_STORE_URL` | 注入给 Agent 的环境变量，数据共享接口地址；<br>控制面下发，有默认值，可被控制面进程环境变量覆盖 | `https://IP:host/api/store` |
+| `$DP_AGENT_STORE_TOKEN` | 注入给 Agent 的环境变量，鉴权令牌；<br>在管理后台「环境配置」配置 `agent_store.api_token` | 自动注入，Agent 直接用 |
 
 Agent 通过 `curl` 读写，完整命令模板见系统提示词（`CLAUDE.md`）的「数据共享」章节。
 
@@ -54,13 +54,13 @@ curl -s -k --noproxy '*' "${DP_AGENT_STORE_URL}/get?ns=demo.write-demo&key=示�
   -H "Authorization: Bearer ${DP_AGENT_STORE_TOKEN}"
 ```
 
-解析返回 JSON，取 `data.value` 即为共享内容。
+解析返回 `JSON`，取 `data.value` 即为共享内容。
 
 ---
 
 ## 关键注意点
 
-1. **ns 必须对齐**：写入方可用 `{{agent_store_ns}}`（= 自己的接口路径点号形式）；读取方要显式写对方的接口路径（如 `demo.write-demo`），不能用 `{{agent_store_ns}}`（那会变成 `demo.read-demo`）。
+1. **`ns` 必须对齐**：写入方可用 `{{agent_store_ns}}`（= 自己的接口路径点号形式）；读取方要显式写对方的接口路径（如 `demo.write-demo`），不能用 `{{agent_store_ns}}`（那会变成 `demo.read-demo`）。
 2. **`{{agent_store_ns}}` 是提示词占位符**，渲染期替换，不是 shell 环境变量，`-d '...'` 用单引号即可。
 3. **value 支持两种类型**：
    - **纯文本**：`value` 直接传字符串。
@@ -72,4 +72,5 @@ curl -s -k --noproxy '*' "${DP_AGENT_STORE_URL}/get?ns=demo.write-demo&key=示�
 ## 管理端操作
 
 管理员可在本页面「数据浏览」子 Tab 中查看当前所有共享数据及清理情况。
+
 数据由 Agent 自动读写，管理员通常无需手动增删。

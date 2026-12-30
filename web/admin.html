@@ -239,7 +239,7 @@
                         <select id="agentStoreNs" onchange="loadAgentStore(1)" style="padding:8px 12px;border:2px solid #e0e3e8;border-radius:8px;font-size:0.85rem;min-width:220px;">
                             <option value="">全部</option>
                         </select>
-                        <button class="cfg-btn cfg-btn-reset" onclick="loadAgentStoreOverview()"><i class="fas fa-sync-alt"></i> 刷新</button>
+                        <button class="cfg-btn cfg-btn-reset" id="agentStoreRefreshBtn" onclick="refreshAgentStore()"><i class="fas fa-sync-alt"></i> 刷新</button>
                     </div>
                     <div id="agentStoreSummary" style="font-size:0.85rem;color:#888;margin-bottom:16px;">加载中…</div>
 
