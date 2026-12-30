@@ -197,6 +197,28 @@
                         </div>
                     </div>
                 </div>
+
+                <!-- 记忆库 .db 只读浏览弹窗（表选择 + 分页数据） -->
+                <div id="memoryDbModal" class="modal-overlay" onclick="if(event.target===this)closeMemoryDb()">
+                    <div class="modal-lg" style="display:flex;flex-direction:column;">
+                        <h3 style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                            <span id="memoryDbTitle" style="margin-right:auto;"><i class="fas fa-database"></i></span>
+                            <button type="button" class="cfg-btn cfg-btn-reset" onclick="closeMemoryDb()"><i class="fas fa-times"></i> 关闭</button>
+                        </h3>
+                        <div id="memoryDbToolbar" style="flex-shrink:0;margin-top:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                            <label for="memoryDbTable" style="font-size:0.82rem;color:#666;">数据表：</label>
+                            <select id="memoryDbTable" onchange="loadMemoryDb(1)" style="padding:8px 12px;border:2px solid #e0e3e8;border-radius:8px;font-size:0.85rem;min-width:180px;"></select>
+                            <span id="memoryDbMeta" style="font-size:0.82rem;color:#888;"></span>
+                        </div>
+                        <div class="table-scroll" id="memoryDbScroll" style="flex:1;min-height:0;margin-top:16px;border:1px solid #e8eaed;border-radius:8px;overflow:auto;">
+                            <table class="result-table" id="memoryDbTableData" style="white-space:nowrap;">
+                                <thead id="memoryDbThead"></thead>
+                                <tbody id="memoryDbTbody"><tr><td style="text-align:center;color:#999;padding:24px;">加载中...</td></tr></tbody>
+                            </table>
+                        </div>
+                        <div id="memoryDbPager" style="flex-shrink:0;margin-top:12px;display:flex;align-items:center;justify-content:flex-end;gap:8px;"></div>
+                    </div>
+                </div>
             </div>
 
             <!-- ========== 服务试用 ========== -->
@@ -757,6 +779,20 @@
 <script src="/static/lib/dompurify/purify.min.js"></script>
 <script src="/static/lib/highlight/highlight.min.js"></script>
 <script type="module" src="/static/lib/pdfjs/pdf.min.mjs"></script>
-<script src="/static/js/admin.js"></script>
+<!-- 前端模块：按加载顺序拆分的经典脚本，函数/var 共享全局作用域 -->
+<script src="/static/js/core.js"></script>
+<script src="/static/js/interfaces.js"></script>
+<script src="/static/js/memory.js"></script>
+<script src="/static/js/monitor.js"></script>
+<script src="/static/js/prompts.js"></script>
+<script src="/static/js/tasks.js"></script>
+<script src="/static/js/simulate.js"></script>
+<script src="/static/js/sys.js"></script>
+<script src="/static/js/users.js"></script>
+<script src="/static/js/audit.js"></script>
+<script src="/static/js/sessions.js"></script>
+<script src="/static/js/chat.js"></script>
+<script src="/static/js/stream.js"></script>
+<script src="/static/js/admin-init.js"></script>
 </body>
 </html>

@@ -191,3 +191,90 @@ function exists(p: string): boolean {
     return false;
   }
 }
+
+// ── DB 只读预览 ──
+
+export interface DbTableInfo {
+  name: string;
+  columns: Array<{ name: string; type: string }>;
+  rowCount: number;
+}
+
+export interface DbPreviewPage {
+  tables: DbTableInfo[];
+  currentTable: string;
+  columns: Array<{ name: string; type: string }>;
+  rows: Record<string, unknown>[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/** 以只读模式打开记忆库 .db 文件，返回表清单 + 当前表的分页数据。
+ *  每次请求独立打开/关闭，用完即释放，不保持长连接。
+ *  tableName 必须与实际表名白名单匹配，防止 SQL 注入。 */
+export async function previewDbPage(
+  dataDir: string,
+  filename: string,
+  tableName?: string,
+  page = 1,
+  pageSize = 10,
+): Promise<DbPreviewPage | null> {
+  const safe = sanitizeFilename(filename);
+  if (!safe) return null;
+  const full = join(getMemoryDir(dataDir), safe);
+  if (!exists(full)) return null;
+
+  // dynamic import 避免控制面冷启动时加载 better-sqlite3
+  const { default: Database } = await import('better-sqlite3');
+
+  const db = new Database(full, { readonly: true, fileMustExist: true });
+  try {
+    // 1. 获取所有用户表（白名单，同时用于 tableName 校验）
+    const userTables = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+      .all() as Array<{ name: string }>;
+
+    const tables: DbTableInfo[] = [];
+    for (const t of userTables) {
+      const cols = db.prepare(`PRAGMA table_info(${JSON.stringify(t.name)})`).all() as Array<{ name: string; type: string }>;
+      const cnt = db.prepare(`SELECT COUNT(*) AS c FROM ${JSON.stringify(t.name)}`).get() as { c: number };
+      tables.push({ name: t.name, columns: cols.map(c => ({ name: c.name, type: c.type })), rowCount: cnt.c });
+    }
+
+    // 2. 当前表：必须命中白名单，否则默认第一个表
+    const effectiveTable = (userTables.some(t => t.name === tableName) && tableName)
+      || (tables.length > 0 ? tables[0].name : '');
+
+    let columns: Array<{ name: string; type: string }> = [];
+    let rows: Record<string, unknown>[] = [];
+    let total = 0;
+
+    if (effectiveTable) {
+      const colInfo = db.prepare(`PRAGMA table_info(${JSON.stringify(effectiveTable)})`).all() as Array<{ name: string; type: string }>;
+      columns = colInfo.map(c => ({ name: c.name, type: c.type }));
+      total = (db.prepare(`SELECT COUNT(*) AS c FROM ${JSON.stringify(effectiveTable)}`).get() as { c: number }).c;
+
+      const safePageSize = Math.max(1, Math.min(pageSize, 100));
+      const safePage = Math.max(1, page);
+      const offset = (safePage - 1) * safePageSize;
+
+      const selectCols = colInfo.map(c => JSON.stringify(c.name)).join(', ');
+      rows = db.prepare(
+        `SELECT ${selectCols} FROM ${JSON.stringify(effectiveTable)} LIMIT ? OFFSET ?`,
+      ).all(safePageSize, offset) as Record<string, unknown>[];
+    }
+
+    return {
+      tables,
+      currentTable: effectiveTable,
+      columns,
+      rows,
+      total,
+      page: Math.max(1, page),
+      pageSize: Math.max(1, Math.min(pageSize, 100)),
+    };
+  } finally {
+    db.close();
+  }
+}

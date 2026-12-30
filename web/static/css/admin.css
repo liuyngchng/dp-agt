@@ -943,6 +943,7 @@ th.col-seq { text-align: center; }
 #auditDetailModal .modal-lg,
 #promptPreviewModal .modal-lg,
 #memoryModal .modal-lg,
+#memoryDbModal .modal-lg,
 #sessionFilePreviewModal .modal-lg,
 #traceModal .modal-lg {
     width: min(1280px, calc(100vw - 40px));

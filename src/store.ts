@@ -149,6 +149,15 @@ export function initStore(dataDir: string): Database.Database {
       created_ts   INTEGER NOT NULL,
       created_at   TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS agent_store (
+      ns         TEXT NOT NULL,
+      key        TEXT NOT NULL,
+      value      TEXT NOT NULL,
+      updated_at TEXT,
+      updated_ts INTEGER,
+      PRIMARY KEY (ns, key)
+    );
   `);
 
   // ── migrations ──

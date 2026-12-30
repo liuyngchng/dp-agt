@@ -28,7 +28,7 @@ import tarFs from 'tar-fs';
 import tarStream from 'tar-stream';
 import { loadPromptFromDisk, rescanPromptsDir, listAllPromptFiles, extractDisplayField } from '../services/prompt-engine.js';
 import { buildEnv, buildClaudeMd, sanitizeDirName } from '../services/sdk-runner.js';
-import { listMemories, getMemory, saveMemory, deleteMemory, clearAllMemories, ensureMemoryDir } from '../services/memory-store.js';
+import { listMemories, getMemory, saveMemory, deleteMemory, clearAllMemories, ensureMemoryDir, previewDbPage } from '../services/memory-store.js';
 import { syncMemoryToRunners } from '../services/memory-sync.js';
 import { xmindToMarkdown } from '../services/xmind.js';
 import { previewKindForName, IMAGE_MIME, PREVIEW_MAX_BYTES, extOf, detectWordRealFormat } from '../services/file-preview.js';
@@ -2502,6 +2502,31 @@ export function createAdminRouter(cfg: Config): Router {
         hash: createHash('sha256').update(mem.content, 'utf8').digest('hex'),
       },
     });
+  });
+
+  // 只读预览 .db 记忆文件（表清单 + 分页数据）。每次请求独立 readonly 打开/关闭，不与 Agent 的 sqlite3 查询冲突。
+  router.get('/admin/memory/:filename/db-preview', async (req: Request, res: Response) => {
+    const filename = req.params.filename;
+    if (!filename.toLowerCase().endsWith('.db')) {
+      res.status(400).json({ code: 1001, message: '仅支持预览 .db 文件' });
+      return;
+    }
+    const table = typeof req.query.table === 'string' ? req.query.table : undefined;
+    const page = Math.max(1, parseInt(String(req.query.page), 10) || 1);
+    const pageSize = Math.min(parseInt(String(req.query.page_size), 10) || 10, 100);
+
+    try {
+      const data = await previewDbPage(cfg.sys.data_dir, filename, table, page, pageSize);
+      if (data === null) {
+        res.status(404).json({ code: 1001, message: '记忆文件不存在' });
+        return;
+      }
+      res.json({ code: 0, data });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      log.warn({ filename, table, error: msg }, 'memory_db_preview_failed');
+      res.status(400).json({ code: 1001, message: '无法预览数据库: ' + msg });
+    }
   });
 
   // 在线保存单个记忆 .md 文件（新建或更新；乐观锁：基于内容哈希的冲突检测，同提示词编辑）
