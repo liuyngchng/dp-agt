@@ -169,10 +169,11 @@ export function createTasksRouter(): Router {
     });
   });
 
-  // GET /api/v1/task/trace?taskid=xxx — 完整会话对话记录（sdk_traces 消息流）
+  // GET /api/v1/task/trace?taskid=xxx[&format=json|html|md] — 完整会话对话记录（sdk_traces 消息流）
   router.get('/api/v1/task/trace', (req: Request, res: Response) => {
     const taskId = typeof req.query.taskid === 'string' ? req.query.taskid : '';
     const fromIp = req.ip || '';
+    const format = typeof req.query.format === 'string' ? req.query.format.toLowerCase() : 'json';
     if (!taskId) {
       log.warn({ from_ip: fromIp }, 'api_task_trace_missing_taskid');
       res.status(400).json({ code: 1001, message: '缺少 taskid 参数', task_id: '' });
@@ -187,19 +188,18 @@ export function createTasksRouter(): Router {
     }
 
     const rawTrace = sdkTracesStore.getTraceByTaskId(taskId);
+    const messages = parseTraceMessages(rawTrace);
 
-    // 解析消息数组并过滤 system 类型（SDK 内部记账，无业务价值）
-    let messages: unknown[] = [];
-    if (rawTrace) {
-      try {
-        const arr = JSON.parse(rawTrace);
-        if (Array.isArray(arr)) {
-          messages = arr.filter((m: Record<string, unknown>) => m.type !== 'system');
-        }
-      } catch { /* 非 JSON 时返回空数组 */ }
+    log.info({ from_ip: fromIp, task_id: taskId, status: task.status, format, msgCount: messages.length }, 'api_task_trace');
+
+    if (format === 'html') {
+      res.contentType('text/html; charset=utf-8').send(renderTraceHtml(task, messages));
+      return;
     }
-
-    log.info({ from_ip: fromIp, task_id: taskId, status: task.status, msgCount: messages.length }, 'api_task_trace');
+    if (format === 'md') {
+      res.contentType('text/markdown; charset=utf-8').send(renderTraceMd(task, messages));
+      return;
+    }
 
     res.json({
       code: 0,
@@ -315,4 +315,256 @@ function fmtTs(s: string | null): string {
   } catch {
     return s;
   }
+}
+
+// ============================================================
+// trace 渲染 helpers（format=html|md）
+// ============================================================
+
+type TraceMsg = Record<string, unknown>;
+
+/** 解析 sdk_trace 字符串为消息数组，过滤 system 类型（SDK 内部记账，无业务价值） */
+function parseTraceMessages(rawTrace: string | null): TraceMsg[] {
+  if (!rawTrace) return [];
+  try {
+    const arr = JSON.parse(rawTrace);
+    if (!Array.isArray(arr)) return [];
+    return arr.filter((m: Record<string, unknown>) => m.type !== 'system');
+  } catch {
+    return [];
+  }
+}
+
+/** 提取消息时间戳，格式化为 YYYY-MM-DD HH:MM:ss.SSS */
+function traceMsgTime(msg: TraceMsg): string {
+  const m = msg.message as Record<string, unknown> | undefined;
+  const ts = (m?.timestamp as string) || (msg.timestamp as string) || '';
+  return ts ? fmtTs(ts) : '';
+}
+
+/** 提取 user/assistant 消息 content 里的文本（string 或 block 数组） */
+function contentText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    let t = '';
+    for (const b of content) {
+      const block = b as Record<string, unknown>;
+      if (block.type === 'text' && typeof block.text === 'string') t += block.text + '\n';
+    }
+    return t;
+  }
+  return '';
+}
+
+/** 提取 tool_result 的文本（content 可能是 string 或 block 数组） */
+function toolResultText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    let t = '';
+    for (const c of content) {
+      const block = c as Record<string, unknown>;
+      if (block.type === 'text' && typeof block.text === 'string') t += block.text;
+    }
+    return t;
+  }
+  return '';
+}
+
+/** 提取 tool_use 的可读摘要（与前端 toolSummary 对齐，无着色） */
+function toolSummary(name: string | undefined, input: unknown): string {
+  const inp = input as Record<string, unknown> | undefined;
+  if (!inp) return name || '?';
+  const desc = typeof inp.description === 'string' ? inp.description.trim() : '';
+  if (desc) {
+    const d = desc.length > 100 ? desc.slice(0, 100) + '…' : desc;
+    return (name || '?') + ': ' + d;
+  }
+  switch (name) {
+    case 'Bash': {
+      const cmd = typeof inp.command === 'string' ? inp.command : '';
+      const oneLine = cmd.replace(/\n/g, ' ↵ ').trim();
+      return oneLine.length > 120 ? 'Bash: ' + oneLine.slice(0, 120) + '…' : 'Bash: ' + oneLine;
+    }
+    case 'Read': return 'Read: ' + (typeof inp.file_path === 'string' ? inp.file_path : '(?)');
+    case 'Write': return 'Write: ' + (typeof inp.file_path === 'string' ? inp.file_path : '(?)');
+    case 'Edit': return 'Edit: ' + (typeof inp.file_path === 'string' ? inp.file_path : '(?)');
+    case 'Grep': return 'Grep: ' + (typeof inp.pattern === 'string' ? inp.pattern : '?');
+    case 'Glob': return 'Glob: ' + (typeof inp.pattern === 'string' ? inp.pattern : '?');
+    case 'TodoWrite': return '☑ TodoWrite';
+    case 'WebFetch': return 'WebFetch: ' + (typeof inp.url === 'string' ? inp.url : '?');
+    case 'WebSearch': return 'WebSearch: ' + (typeof inp.query === 'string' ? inp.query : '?');
+    case 'Task': return 'Task: ' + (typeof inp.description === 'string' ? inp.description : '?');
+    case 'Agent': return 'Agent: ' + (typeof inp.description === 'string' ? inp.description : (typeof inp.prompt === 'string' ? inp.prompt : '?'));
+    case 'Skill': return 'Skill: ' + (typeof inp.skill === 'string' ? inp.skill : '?');
+    default: return name || '?';
+  }
+}
+
+/** 动态 markdown 代码围栏（避免内容里连续反引号提前闭合） */
+function mdFence(text: string, lang = ''): string {
+  let maxRun = 0;
+  let run = 0;
+  for (const ch of text) {
+    if (ch === '`') { run++; if (run > maxRun) maxRun = run; }
+    else run = 0;
+  }
+  const fence = '`'.repeat(Math.max(3, maxRun + 1));
+  return fence + lang + '\n' + text + '\n' + fence + '\n\n';
+}
+
+/** 将消息 content 渲染为 markdown 片段（text/tool_use/tool_result/thinking） */
+function traceMdContent(content: unknown): string {
+  let out = '';
+  if (typeof content === 'string') {
+    out += mdFence(content);
+  } else if (Array.isArray(content)) {
+    for (const b of content) {
+      const block = b as Record<string, unknown>;
+      if (block.type === 'text' && typeof block.text === 'string') {
+        out += mdFence(block.text);
+      } else if (block.type === 'tool_use') {
+        out += '> **工具调用**: ' + (block.name || '?');
+        if (block.id) out += '  (' + block.id + ')';
+        out += '\n>\n';
+        if (block.input) out += mdFence(JSON.stringify(block.input, null, 2), 'json');
+      } else if (block.type === 'tool_result') {
+        out += '> [工具返回]';
+        if (block.tool_use_id) out += '  (' + block.tool_use_id + ')';
+        out += '\n>\n';
+        const toolText = toolResultText(block.content);
+        if (toolText) out += mdFence(toolText);
+        else out += '\n';
+      } else if (block.type === 'thinking' && typeof block.thinking === 'string') {
+        out += '> 🤔 思考:\n>\n' + mdFence(block.thinking);
+      } else if (block.type === 'redacted_thinking') {
+        out += '> 🤔 思考 (已过滤): 内容不可见\n\n';
+      }
+    }
+  }
+  return out;
+}
+
+/** 将消息 content 渲染为 HTML 片段（text/tool_use/tool_result/thinking），无折叠无着色 */
+function traceHtmlContent(content: unknown): string {
+  const esc = escHtml;
+  let out = '';
+  if (typeof content === 'string') {
+    out += '<pre class="trace-pre">' + esc(content) + '</pre>';
+  } else if (Array.isArray(content)) {
+    for (const b of content) {
+      const block = b as Record<string, unknown>;
+      if (block.type === 'text' && typeof block.text === 'string') {
+        out += '<pre class="trace-pre">' + esc(block.text) + '</pre>';
+      } else if (block.type === 'tool_use') {
+        out += '<div class="trace-head trace-head-tool">工具调用: ' + esc(toolSummary(block.name as string | undefined, block.input));
+        if (block.id) out += ' <span class="trace-id">(' + esc(String(block.id)) + ')</span>';
+        out += '</div>';
+        if (block.input) out += '<pre class="trace-pre">' + esc(JSON.stringify(block.input, null, 2)) + '</pre>';
+      } else if (block.type === 'tool_result') {
+        out += '<div class="trace-head trace-head-result">[工具返回]';
+        if (block.tool_use_id) out += ' <span class="trace-id">(' + esc(String(block.tool_use_id)) + ')</span>';
+        out += '</div>';
+        const toolText = toolResultText(block.content);
+        if (toolText) out += '<pre class="trace-pre">' + esc(toolText) + '</pre>';
+      } else if (block.type === 'thinking' && typeof block.thinking === 'string') {
+        out += '<div class="trace-head trace-head-think">🤔 思考</div><pre class="trace-pre">' + esc(block.thinking) + '</pre>';
+      } else if (block.type === 'redacted_thinking') {
+        out += '<div class="trace-head trace-head-think">🤔 思考 (已过滤)</div>';
+      }
+    }
+  }
+  return out;
+}
+
+const TRACE_CSS = `*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f5f6fa;color:#333;padding:40px 20px}
+.wrap{max-width:960px;margin:0 auto;background:#fff;border-radius:12px;box-shadow:0 2px 16px rgba(0,0,0,.08);overflow:hidden}
+.page-head{padding:28px 36px;background:linear-gradient(to right,#4b6cb7,#182848);color:#fff}
+.page-head h1{font-size:1.4rem;display:flex;align-items:center;gap:10px}
+.page-head .meta{margin-top:10px;font-size:.85rem;opacity:.85;display:flex;flex-direction:column;gap:6px}
+.tl{padding:28px 36px}
+.msg{margin-bottom:20px}
+.msg-head{font-weight:600;margin-bottom:6px}
+.msg-head-user{color:#4b6cb7}
+.msg-head-ai{color:#182848}
+.trace-head{font-weight:600;margin:10px 0 4px;font-size:.9rem}
+.trace-head-tool{color:#7b5e00}
+.trace-head-result{color:#6b46c1}
+.trace-head-think{color:#888}
+.trace-pre{background:#f7f8fa;border:1px solid #edf2f7;border-radius:6px;padding:12px 16px;font-family:monospace;font-size:.82rem;line-height:1.6;white-space:pre-wrap;word-break:break-word;overflow:auto}
+.trace-id{font-weight:400;color:#999;font-size:.82rem}`;
+
+function renderTraceHtml(task: TaskLog, messages: TraceMsg[]): string {
+  let items = '';
+  let seq = 0;
+  for (const msg of messages) {
+    const type = msg.type as string;
+    if (type !== 'user' && type !== 'assistant' && type !== 'result') continue;
+    seq++;
+    const ts = traceMsgTime(msg);
+    const roleLabel = type === 'user' ? '用户' : type === 'assistant' ? '助手' : '结果';
+    const headCls = type === 'user' ? 'msg-head-user' : 'msg-head-ai';
+    let body = '';
+    if (type === 'result') {
+      body = '<pre class="trace-pre">' + escHtml(JSON.stringify(msg, null, 2)) + '</pre>';
+    } else {
+      body = traceHtmlContent(msg.message as Record<string, unknown> | undefined ? (msg.message as Record<string, unknown>).content : undefined);
+    }
+    items += '<div class="msg">' +
+      '<div class="msg-head ' + headCls + '">[' + seq + '] ' + escHtml(ts) + ' [' + roleLabel + ']</div>' +
+      body +
+      '</div>';
+  }
+
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>任务对话记录 — ${escHtml(task.task_id)}</title>
+<style>${TRACE_CSS}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="page-head">
+    <h1>&#128172; 任务对话记录</h1>
+    <div class="meta">
+      <div class="meta-line">Task ID: ${escHtml(task.task_id)}</div>
+      <div class="meta-line">Session ID: ${escHtml(task.session_id || '-')}</div>
+      <div class="meta-line">服务路径: ${escHtml(task.path || '-')}</div>
+    </div>
+  </div>
+  <div class="tl">${items || '<div style="color:#999;text-align:center;">(无对话记录)</div>'}</div>
+</div>
+</body>
+</html>`;
+}
+
+function renderTraceMd(task: TaskLog, messages: TraceMsg[]): string {
+  const lines: string[] = [];
+  lines.push('# 任务对话记录 ' + task.task_id);
+  lines.push('');
+  lines.push('- Session ID: `' + (task.session_id || '-') + '`');
+  lines.push('- 服务路径: `' + (task.path || '-') + '`');
+  lines.push('- 状态: `' + task.status + '`');
+  lines.push('- 消息总数: ' + messages.length);
+  lines.push('');
+
+  let seq = 0;
+  for (const msg of messages) {
+    const type = msg.type as string;
+    if (type !== 'user' && type !== 'assistant' && type !== 'result') continue;
+    seq++;
+    const ts = traceMsgTime(msg);
+    const roleLabel = type === 'user' ? '用户' : type === 'assistant' ? '助手' : '结果';
+    lines.push('## [' + seq + '] ' + ts + ' [' + roleLabel + ']');
+    lines.push('');
+    if (type === 'result') {
+      lines.push(mdFence(JSON.stringify(msg, null, 2), 'json'));
+      continue;
+    }
+    const m = msg.message as Record<string, unknown> | undefined;
+    lines.push(traceMdContent(m?.content));
+  }
+  return lines.join('\n');
 }

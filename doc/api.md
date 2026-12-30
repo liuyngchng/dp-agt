@@ -289,12 +289,20 @@ curl -k -w'\n' --noproxy '*' "https://localhost:20001/api/v1/task/audit/550e8400
 ## 6. 完整对话记录
 
 ```
-GET /api/v1/task/trace?taskid=<task_id>
+GET /api/v1/task/trace?taskid=<task_id>[&format=json|html|md]
 ```
 
 返回该任务 Agent 的完整 SDK 消息流（已过滤 `system` 内部记账消息），用于了解任务「为什么这么处理」的全过程。
 
-**响应** (200)
+`format` 参数：
+
+| 值 | 默认 | 说明 |
+|---|---|---|
+| `json` | ✅ | 返回 JSON，`data.messages` 为消息对象数组 |
+| `html` | | 返回可直接在浏览器中查看的 HTML 页面，按序号平铺，无折叠、无语法着色 |
+| `md` | | 返回 Markdown 文本，可直接保存为 `.md` 文件 |
+
+**响应** (200, `format=json`)
 
 ```json
 {
@@ -316,12 +324,29 @@ GET /api/v1/task/trace?taskid=<task_id>
 }
 ```
 
-`messages` 为 Agent SDK 消息流数组，元素类型包括 `user` / `assistant`（含 `text` 与 `tool_use` 块）/ `tool_result` 等（`system` 已过滤）。
+`messages` 为 Agent SDK 消息流数组，元素类型包括 `user` / `assistant`（含 `text` 与 `tool_use` 块）/ `tool_result` / `result` 等（`system` 已过滤）。
+
+**HTML / Markdown 展示内容**
+
+每条消息按顺序展示，包含时间戳和角色标签（`[用户]` / `[助手]` / `[结果]`）：
+- `text` 文本块以代码块/`<pre>` 展示
+- `tool_use` 工具调用展示工具名和参数 JSON
+- `tool_result` 工具返回展示返回文本
+- `thinking` / `redacted_thinking` 展示思考内容或过滤提示
 
 **示例**
 
 ```bash
+# JSON（默认）
 curl -k -w'\n' --noproxy '*' "https://localhost:20001/api/v1/task/trace?taskid=550e8400-e29b-41d4-a716-446655440000" \
+  -H "Authorization: Bearer your_api_token"
+
+# HTML 页面
+curl -k -w'\n' --noproxy '*' "https://localhost:20001/api/v1/task/trace?taskid=550e8400-e29b-41d4-a716-446655440000&format=html" \
+  -H "Authorization: Bearer your_api_token"
+
+# Markdown
+curl -k -w'\n' --noproxy '*' "https://localhost:20001/api/v1/task/trace?taskid=550e8400-e29b-41d4-a716-446655440000&format=md" \
   -H "Authorization: Bearer your_api_token"
 ```
 
