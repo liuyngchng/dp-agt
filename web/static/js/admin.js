@@ -4755,7 +4755,7 @@ function exportAuditMd() {
     const filename = t.task_id || 'export';
 
     // 直接请求后端渲染的 HTML 页面，保持与 API 一致
-    fetch('/api/v1/task/log/' + encodeURIComponent(t.task_id) + '?format=html')
+    fetch('/api/v1/task/audit/' + encodeURIComponent(t.task_id) + '?format=html')
         .then(r => r.text())
         .then(html => {
             const blob = new Blob([html], { type: 'text/html;charset=utf-8' });

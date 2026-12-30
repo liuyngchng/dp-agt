@@ -180,13 +180,13 @@ curl -k -w'\n' --noproxy '*' -X DELETE https://localhost:20001/api/v1/tasks/550e
 
 ---
 
-## 4. 任务追踪
+## 4. 任务日志（快照）
 
 ```
-GET /api/v1/task/trace?taskid=<task_id>
+GET /api/v1/task/log?taskid=<task_id>
 ```
 
-查看任务的完整上下文，包括原始请求、渲染后的提示词、AI 智能体输出、回调体等。
+查看任务的完整上下文，包括原始请求、渲染后的提示词、AI 智能体输出等（`task_logs` 表快照）。
 
 **响应** (200)
 
@@ -196,16 +196,14 @@ GET /api/v1/task/trace?taskid=<task_id>
   "timestamp": "2026-01-01 12:10:00",
   "message": "success",
   "task_id": "550e8400-...",
-  "linkid": "doc_001",
   "data": {
     "task_id": "550e8400-...",
-    "linkid": "doc_001",
+    "session_id": "xxx",
     "path": "document/classify",
     "status": "completed",
     "request_body": { "linkid": "doc_001", ... },
     "prompt": "# 文档处理任务\n\n...",
     "sdk_output": "```json\n{\"need_human\": false, ...}\n```",
-    "callback_body": { "code": 0, "data": { ... } },
     "error_message": null,
     "created_at": "2026-01-01 12:00:00",
     "finished_at": "2026-01-01 12:02:30"
@@ -220,91 +218,21 @@ GET /api/v1/task/trace?taskid=<task_id>
 | `request_body` | 原始请求 JSON |
 | `prompt` | 占位符渲染后的完整提示词 |
 | `sdk_output` | AI 智能体输出的原始文本 |
-| `callback_body` | 投递给 callback_url 的回调体 |
 | `error_message` | 失败时的错误信息 |
 
 **示例**
 
 ```bash
-curl -k -w'\n' --noproxy '*' "https://localhost:20001/api/v1/task/trace?taskid=550e8400-e29b-41d4-a716-446655440000" \
+curl -k -w'\n' --noproxy '*' "https://localhost:20001/api/v1/task/log?taskid=550e8400-e29b-41d4-a716-446655440000" \
   -H "Authorization: Bearer your_api_token"
 ```
 
 ---
 
-## 5. 任务实时流
+## 5. 任务审计日志（时间线）
 
 ```
-GET /api/v1/task/stream?taskid=<task_id>
-```
-
-查看 AI 智能体执行过程中的实时流式输出（文本、工具调用、工具返回等）。
-
-**响应** (200)
-
-```json
-{
-  "code": 0,
-  "timestamp": "2026-01-01 12:01:30",
-  "message": "success",
-  "task_id": "550e8400-...",
-  "linkid": "doc_001",
-  "data": {
-    "status": "processing",
-    "stream": [
-      {
-        "ts": "12:00:02.123",
-        "type": "text",
-        "text": "开始处理文档分类任务..."
-      },
-      {
-        "ts": "12:00:05.456",
-        "type": "tool",
-        "tool_name": "Bash",
-        "text": "curl -k -o doc.pdf https://...",
-        "tool_input": "{\"command\":\"curl -k -o doc.pdf https://...\"}"
-      },
-      {
-        "ts": "12:00:07.789",
-        "type": "tool_result",
-        "text": "文件下载完成 (123KB)",
-        "tool_output": "..."
-      },
-      {
-        "ts": "12:00:10.000",
-        "type": "text",
-        "text": "已读取文件内容，正在分析..."
-      }
-    ]
-  }
-}
-```
-
-**流式事件类型**
-
-| type | 说明 |
-|------|------|
-| `text` | 智能体文本输出 |
-| `tool` | 工具调用（如 Bash、Read） |
-| `tool_result` | 工具返回结果 |
-| `system` | 系统消息 |
-| `error` | 异常信息 |
-
-任务处理中可反复轮询，`status` 变为 `success`/`failed`/`completed`/`callback_fail` 后流内容不再变化。
-
-**示例**
-
-```bash
-curl -k -w'\n' --noproxy '*' "https://localhost:20001/api/v1/task/stream?taskid=550e8400-e29b-41d4-a716-446655440000" \
-  -H "Authorization: Bearer your_api_token"
-```
-
----
-
-## 6. 任务审计日志
-
-```
-GET /api/v1/task/log/<task_id>[?format=json|html]
+GET /api/v1/task/audit/<task_id>[?format=json|html]
 ```
 
 查看任务生命周期的时间线，按创建 → 渲染 → 执行 → 回调的顺序展示完整事件链。默认返回 HTML（`format=html`），指定 `?format=json` 返回 JSON。
@@ -317,13 +245,11 @@ GET /api/v1/task/log/<task_id>[?format=json|html]
   "timestamp": "2026-01-01 12:10:00",
   "message": "success",
   "task_id": "550e8400-...",
-  "linkid": "doc_001",
   "data": {
     "task_id": "550e8400-...",
-    "linkid": "doc_001",
+    "session_id": "xxx",
     "path": "document/classify",
     "status": "completed",
-    "callback_url": "https://your-system/api/callback",
     "created_at": "2026-01-01 12:00:00",
     "finished_at": "2026-01-01 12:02:30",
     "timeline": [
@@ -350,30 +276,52 @@ GET /api/v1/task/log/<task_id>[?format=json|html]
 
 ```bash
 # HTML 格式（默认）
-curl -k -w'\n' --noproxy '*' "https://localhost:20001/api/v1/task/log/550e8400-e29b-41d4-a716-446655440000" \
+curl -k -w'\n' --noproxy '*' "https://localhost:20001/api/v1/task/audit/550e8400-e29b-41d4-a716-446655440000" \
   -H "Authorization: Bearer your_api_token"
 
 # JSON 格式
-curl -k -w'\n' --noproxy '*' "https://localhost:20001/api/v1/task/log/550e8400-e29b-41d4-a716-446655440000?format=json" \
+curl -k -w'\n' --noproxy '*' "https://localhost:20001/api/v1/task/audit/550e8400-e29b-41d4-a716-446655440000?format=json" \
   -H "Authorization: Bearer your_api_token"
 ```
 
 ---
 
-## 7. 按 linkid 查询任务审计日志
+## 6. 完整对话记录
 
 ```
-GET /api/v1/task/link/log/<linkid>[?format=json|html]
+GET /api/v1/task/trace?taskid=<task_id>
 ```
 
-与 `GET /api/v1/task/log/<task_id>` 逻辑一致，但按 `linkid` 查询。由于 linkid 不保证唯一，服务端按任务创建时间倒序取**最新一条**记录渲染。
+返回该任务 Agent 的完整 SDK 消息流（已过滤 `system` 内部记账消息），用于了解任务「为什么这么处理」的全过程。
 
-**响应 / 示例**
+**响应** (200)
 
-与任务审计日志接口完全相同，仅 URL 中的标识符换成 linkid：
+```json
+{
+  "code": 0,
+  "timestamp": "2026-01-01 12:10:00",
+  "message": "success",
+  "task_id": "550e8400-...",
+  "data": {
+    "task_id": "550e8400-...",
+    "session_id": "xxx",
+    "path": "document/classify",
+    "status": "completed",
+    "messages": [
+      { "type": "user", "message": { ... } },
+      { "type": "assistant", "message": { "content": [ ... ] } },
+      { "type": "assistant", "message": { "content": [ ... ] } }
+    ]
+  }
+}
+```
+
+`messages` 为 Agent SDK 消息流数组，元素类型包括 `user` / `assistant`（含 `text` 与 `tool_use` 块）/ `tool_result` 等（`system` 已过滤）。
+
+**示例**
 
 ```bash
-curl -k -w'\n' --noproxy '*' "https://localhost:20001/api/v1/task/link/log/doc_001?format=json" \
+curl -k -w'\n' --noproxy '*' "https://localhost:20001/api/v1/task/trace?taskid=550e8400-e29b-41d4-a716-446655440000" \
   -H "Authorization: Bearer your_api_token"
 ```
 

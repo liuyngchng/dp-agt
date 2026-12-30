@@ -81,24 +81,24 @@ export function createTasksRouter(): Router {
     res.json({ code: 1001, message: '未找到可取消的任务', task_id });
   });
 
-  // GET /api/v1/task/trace?taskid=xxx — 任务追踪
-  router.get('/api/v1/task/trace', (req: Request, res: Response) => {
+  // GET /api/v1/task/log?taskid=xxx — 任务日志快照（task_logs 单表）
+  router.get('/api/v1/task/log', (req: Request, res: Response) => {
     const taskId = typeof req.query.taskid === 'string' ? req.query.taskid : '';
     const fromIp = req.ip || '';
     if (!taskId) {
-      log.warn({ from_ip: fromIp }, 'api_task_trace_missing_taskid');
+      log.warn({ from_ip: fromIp }, 'api_task_log_missing_taskid');
       res.status(400).json({ code: 1001, message: '缺少 taskid 参数', task_id: '' });
       return;
     }
 
     const task = taskLogsStore.get(taskId);
     if (!task) {
-      log.warn({ from_ip: fromIp, task_id: taskId }, 'api_task_trace_not_found');
+      log.warn({ from_ip: fromIp, task_id: taskId }, 'api_task_log_not_found');
       res.status(404).json({ code: 1001, message: '任务不存在', task_id: '' });
       return;
     }
 
-    log.info({ from_ip: fromIp, task_id: taskId, status: task.status }, 'api_task_trace');
+    log.info({ from_ip: fromIp, task_id: taskId, status: task.status }, 'api_task_log');
     res.json({
       code: 0,
       timestamp: now(),
@@ -119,15 +119,15 @@ export function createTasksRouter(): Router {
     });
   });
 
-  // GET /api/v1/task/log/:task_id?format=json|html — 任务审计日志时间线
-  router.get('/api/v1/task/log/:task_id', (req: Request, res: Response) => {
+  // GET /api/v1/task/audit/:task_id?format=json|html — 任务审计日志时间线
+  router.get('/api/v1/task/audit/:task_id', (req: Request, res: Response) => {
     const { task_id } = req.params;
     const fromIp = req.ip || '';
     const format = typeof req.query.format === 'string' ? req.query.format.toLowerCase() : 'html';
 
     const task = taskLogsStore.get(task_id);
     if (!task) {
-      log.warn({ from_ip: fromIp, task_id }, 'api_task_log_not_found');
+      log.warn({ from_ip: fromIp, task_id }, 'api_task_audit_not_found');
       if (format === 'html') {
         res.status(404).contentType('text/html; charset=utf-8').send(`<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><title>任务不存在</title>
@@ -142,7 +142,7 @@ export function createTasksRouter(): Router {
     const sdkTrace = sdkTracesStore.getTraceByTaskId(task_id);
     const events = buildTimelineEvents(task, sdkTrace);
 
-    log.info({ from_ip: fromIp, task_id, status: task.status, format, events: events.length }, 'api_task_log');
+    log.info({ from_ip: fromIp, task_id, status: task.status, format, events: events.length }, 'api_task_audit');
 
     if (format === 'html') {
       res.contentType('text/html; charset=utf-8').send(
@@ -165,6 +165,53 @@ export function createTasksRouter(): Router {
         created_at: task.created_at,
         finished_at: task.finished_at,
         timeline: events,
+      },
+    });
+  });
+
+  // GET /api/v1/task/trace?taskid=xxx — 完整会话对话记录（sdk_traces 消息流）
+  router.get('/api/v1/task/trace', (req: Request, res: Response) => {
+    const taskId = typeof req.query.taskid === 'string' ? req.query.taskid : '';
+    const fromIp = req.ip || '';
+    if (!taskId) {
+      log.warn({ from_ip: fromIp }, 'api_task_trace_missing_taskid');
+      res.status(400).json({ code: 1001, message: '缺少 taskid 参数', task_id: '' });
+      return;
+    }
+
+    const task = taskLogsStore.get(taskId);
+    if (!task) {
+      log.warn({ from_ip: fromIp, task_id: taskId }, 'api_task_trace_not_found');
+      res.status(404).json({ code: 1001, message: '任务不存在', task_id: '' });
+      return;
+    }
+
+    const rawTrace = sdkTracesStore.getTraceByTaskId(taskId);
+
+    // 解析消息数组并过滤 system 类型（SDK 内部记账，无业务价值）
+    let messages: unknown[] = [];
+    if (rawTrace) {
+      try {
+        const arr = JSON.parse(rawTrace);
+        if (Array.isArray(arr)) {
+          messages = arr.filter((m: Record<string, unknown>) => m.type !== 'system');
+        }
+      } catch { /* 非 JSON 时返回空数组 */ }
+    }
+
+    log.info({ from_ip: fromIp, task_id: taskId, status: task.status, msgCount: messages.length }, 'api_task_trace');
+
+    res.json({
+      code: 0,
+      timestamp: now(),
+      message: 'success',
+      task_id: task.task_id,
+      data: {
+        task_id: task.task_id,
+        session_id: task.session_id,
+        path: task.path,
+        status: task.status,
+        messages,
       },
     });
   });
