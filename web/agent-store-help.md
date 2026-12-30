@@ -8,10 +8,10 @@
 |------|------|------|
 | `ns`（命名空间） | 接口路径的「点号」形式，用于隔离不同业务的数据 | `demo.write-demo`、`demo.read-demo` |
 | `key` | 数据的键名，由提示词作者约定 | `示例结论` |
-| `value` | 存储的内容（纯文本或 `JSON`，最大 `100KB`） | 需要存储的数据文本 /` JSON` 对象 |
+| `value` | 存储的内容（纯文本或 `JSON`，最大 `100KB`） | 需要存储的数据文本 / `JSON` 对象 |
 | `{{agent_store_ns}}` | 提示词占位符，渲染为当前接口路径的点号形式 | `demo.write-demo` |
-| `$DP_AGENT_STORE_URL` | runner 侧启动时的环境变量，数据共享接口地址,，有默认值 | 默认 `https://host:port/api/store` |
-| `$DP_AGENT_STORE_TOKEN` | control 侧界面配置的环境变量，鉴权令牌 | 自动注入，Agent 直接用 |
+| `$DP_AGENT_STORE_URL` | 注入给 Agent 的环境变量，数据共享接口地址；控制面下发，有默认值，可被控制面进程环境变量覆盖 | 默认 `https://dp-agt-control:20001/api/store` |
+| `$DP_AGENT_STORE_TOKEN` | 注入给 Agent 的环境变量，鉴权令牌；在管理后台「环境配置」配置 `agent_store.api_token` | 自动注入，Agent 直接用 |
 
 Agent 通过 `curl` 读写，完整命令模板见系统提示词（`CLAUDE.md`）的「数据共享」章节。
 
