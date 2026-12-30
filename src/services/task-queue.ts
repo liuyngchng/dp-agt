@@ -121,7 +121,7 @@ async function processItem(item: WorkerItem): Promise<void> {
     }
 
     // 渲染提示词
-    const rendered = renderPrompt(template, body as unknown as Record<string, unknown>, task_id);
+    const rendered = renderPrompt(template, body as unknown as Record<string, unknown>, task_id, item.path);
     taskLogsStore.updateResult(task_id, { prompt: rendered });
 
     // 查 sessions 表：同一 session_key 是否有已存在的会话
@@ -300,7 +300,6 @@ function dispatchToRunner(
       sdk_options: sdkOptions,
       env: buildEnv(cfg, true) as Record<string, string>, // skipClaudeConfigDir = true
     };
-
     return new Promise<SdkResult>((resolve) => {
       let abortHandler: (() => void) | undefined;
       // 首次派发允许在「未收到 session 帧」前换一台重试一次

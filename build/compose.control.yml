@@ -52,6 +52,9 @@ services:
     environment:
       DATA_DIR: /app/data
       RUNNER_TOKEN: ${RUNNER_TOKEN:?RUNNER_TOKEN 必须设置，请先 export RUNNER_TOKEN=xxx}
+      # 数据共享接口地址（Agent 在 runner 里 curl 读写的目标）。单机/同网络用默认容器名即可；
+      # 多机部署时改成控制面服务器的宿主 IP，如 https://192.168.1.10:20001/api/store
+      DP_AGENT_STORE_URL: ${DP_AGENT_STORE_URL:-https://dp-agt-control:20001/api/store}
       ONLYOFFICE_DS_URL: ${ONLYOFFICE_DS_URL:-http://onlyoffice-document-server:80}
       ONLYOFFICE_INTERNAL_BASE_URL: ${ONLYOFFICE_INTERNAL_BASE_URL:-http://dp-agt-control:22001}
       ONLYOFFICE_JWT_SECRET: ${ONLYOFFICE_JWT_SECRET:-}

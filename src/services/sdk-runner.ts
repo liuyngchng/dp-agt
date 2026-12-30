@@ -124,6 +124,14 @@ export function buildEnv(cfg: Config, skipClaudeConfigDir?: boolean): Record<str
   // runner 侧 /sync-memory 也是按同一路径落盘。
   env.DP_MEMORY_DIR = join(cfg.sys.data_dir, 'memory');
 
+  // 数据共享（agent-store.db）接口地址。控制面是唯一权威源，
+  // Agent 在 runner 中通过 curl 读写此地址。
+  // 默认 https://dp-agt-control:20001/api/store，可被进程环境变量 DP_AGENT_STORE_URL 覆盖。
+  env.DP_AGENT_STORE_URL = process.env.DP_AGENT_STORE_URL || 'https://dp-agt-control:20001/api/store';
+
+  const storeToken = promptConfigStore.getPlain('agent_store.api_token');
+  if (storeToken) env.DP_AGENT_STORE_TOKEN = storeToken; else delete env.DP_AGENT_STORE_TOKEN;
+
   return env;
 }
 

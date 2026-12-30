@@ -29,6 +29,7 @@ import tarStream from 'tar-stream';
 import { loadPromptFromDisk, rescanPromptsDir, listAllPromptFiles, extractDisplayField } from '../services/prompt-engine.js';
 import { buildEnv, buildClaudeMd, sanitizeDirName } from '../services/sdk-runner.js';
 import { listMemories, getMemory, saveMemory, deleteMemory, clearAllMemories, ensureMemoryDir, previewDbPage } from '../services/memory-store.js';
+import { agentStore } from '../services/agent-store.js';
 import { syncMemoryToRunners } from '../services/memory-sync.js';
 import { xmindToMarkdown } from '../services/xmind.js';
 import { previewKindForName, IMAGE_MIME, PREVIEW_MAX_BYTES, extOf, detectWordRealFormat } from '../services/file-preview.js';
@@ -277,6 +278,7 @@ export function createAdminRouter(cfg: Config): Router {
           { id: 'paths', icon: 'fa-list', label: '服务目录' },
           { id: 'interfaces', icon: 'fa-briefcase', label: '岗位配置' },
           { id: 'memory', icon: 'fa-memory', label: '记忆管理' },
+          { id: 'agent-store', icon: 'fa-share-nodes', label: '数据共享' },
           { id: 'simulate', icon: 'fa-flask', label: '服务试用' },
           { id: 'tasks', icon: 'fa-list-alt', label: '过程跟踪' },
           { id: 'audit', icon: 'fa-search', label: '结果审查' },
@@ -2795,6 +2797,56 @@ export function createAdminRouter(cfg: Config): Router {
     const gzip = createGzip();
     pack.pipe(gzip).pipe(res);
     pack.on('error', () => { if (!res.headersSent) res.status(500).end(); });
+  });
+
+  // ═══════════════════════════════════════════════════════════════
+  // 数据共享 — Agent 跨任务共享数据（agent-store.db）浏览
+  // ═══════════════════════════════════════════════════════════════
+  router.use('/admin/agent-store', adminOnlyMiddleware);
+
+  // 概览：所有命名空间 + key 数 + 总大小
+  router.get('/admin/agent-store', (_req: Request, res: Response) => {
+    const overview = agentStore.overview(cfg.sys.data_dir);
+    res.json({ code: 0, data: { overview, retention_days: cfg.sys.agent_store_retention_days } });
+  });
+
+  // 使用说明（静态 markdown，供页面「使用说明」子 Tab 渲染）
+  router.get('/admin/agent-store/help', (_req: Request, res: Response) => {
+    try {
+      const content = readFileSync(resolve(process.cwd(), 'web', 'agent-store-help.md'), 'utf8');
+      res.json({ code: 0, data: { content } });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(404).json({ code: 1001, message: '使用说明文件不存在: ' + msg });
+    }
+  });
+
+  // 数据预览：按命名空间过滤（ns 为空则全部），复用记忆库同款只读分页
+  router.get('/admin/agent-store/preview', (req: Request, res: Response) => {
+    const ns = typeof req.query.ns === 'string' && req.query.ns ? req.query.ns : '';
+    const page = Math.max(1, parseInt(String(req.query.page), 10) || 1);
+    const pageSize = Math.min(parseInt(String(req.query.page_size), 10) || 10, 100);
+    try {
+      const data = agentStore.previewPage(cfg.sys.data_dir, ns, page, pageSize);
+      res.json({ code: 0, data });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      log.warn({ ns, error: msg }, 'agent_store_preview_failed');
+      res.status(400).json({ code: 1001, message: '无法预览数据共享库: ' + msg });
+    }
+  });
+
+  // 删除单条共享数据
+  router.delete('/admin/agent-store', (req: Request, res: Response) => {
+    const { ns, key } = (req.body ?? {}) as { ns?: string; key?: string };
+    if (!ns || !key) {
+      res.status(400).json({ code: 1001, message: '缺少 ns 或 key' });
+      return;
+    }
+    const ok = agentStore.delete(cfg.sys.data_dir, ns, key);
+    const cu = getCurrentUser(req);
+    log.info({ by: cu?.uname, from_ip: clientIp(req), ns, key, deleted: ok }, 'agent_store_entry_deleted');
+    res.json({ code: 0, data: { deleted: ok } });
   });
 
   // ---- 数据管理（仅管理员） ----

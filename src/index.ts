@@ -18,6 +18,8 @@ import { createTasksRouter } from './routes/tasks.js';
 import { createAdminRouter } from './routes/admin.js';
 import { createAuthRouter, authWebMiddleware, apiTokenMiddleware } from './routes/auth.js';
 import { rescanPromptsDir } from './services/prompt-engine.js';
+import { createAgentStoreRouter } from './routes/agent-store.js';
+import { agentStore } from './services/agent-store.js';
 import { initOnlyOfficeDownloadSecret } from './services/onlyoffice-helper.js';
 import { startOnlyOfficeDownloadServer } from './services/onlyoffice-download.js';
 
@@ -168,6 +170,9 @@ app.use('/static', express.static('web/static'));
 app.use('/api/v1', apiTokenMiddleware());
 app.use(createProcessRouter(cfg));
 
+// 数据共享（Agent 跨任务读写接口，独立 Bearer Token 鉴权，控制面唯一权威源）
+app.use('/api/store', createAgentStoreRouter(cfg));
+
 // 任务管理 API（外部系统调用）
 app.use(createTasksRouter());
 
@@ -244,6 +249,14 @@ async function cleanupExpiredTasks() {
       }
     } catch (err) {
       log.warn({ error: String(err) }, 'export_jobs_cleanup_error');
+    }
+
+    // 数据共享（agent-store.db）滚动过期清理
+    try {
+      const pruned = agentStore.prune(cfg.sys.data_dir);
+      if (pruned > 0) log.info({ pruned }, 'agent_store_cleanup_done');
+    } catch (err) {
+      log.warn({ error: String(err) }, 'agent_store_cleanup_error');
     }
 
     // 关闭已闲置超时的会话（status → closed，不再可 resume；记录/工作目录仍保留到 retention 清理）

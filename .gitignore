@@ -17,6 +17,9 @@ runtime/
 data/app.db
 data/app.db-shm
 data/app.db-wal
+data/agent-store.db
+data/agent-store.db-shm
+data/agent-store.db-wal
 data/cfg.yml
 data/mock.json
 data/mock*.json

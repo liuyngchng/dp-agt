@@ -150,15 +150,7 @@ export function initStore(dataDir: string): Database.Database {
       created_at   TEXT
     );
 
-    CREATE TABLE IF NOT EXISTS agent_store (
-      ns         TEXT NOT NULL,
-      key        TEXT NOT NULL,
-      value      TEXT NOT NULL,
-      updated_at TEXT,
-      updated_ts INTEGER,
-      PRIMARY KEY (ns, key)
-    );
-  `);
+    `);
 
   // ── migrations ──
   try { db.exec(`ALTER TABLE task_logs ADD COLUMN session_id TEXT`); } catch { /* */ }

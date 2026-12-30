@@ -48,6 +48,9 @@ sys:
   # 记录与工作目录仍保留到 retention_days 才物理清理；0 = 不启用闲置关闭
   session_idle_days: 7
 
+  # 数据共享（agent-store.db）条目滚动过期天数：Agent 写入/更新后超过该天数自动清理
+  agent_store_retention_days: 7
+
 # ---- LLM 适配器配置（必填，指向 Anthropic 协议兼容网关） ----
 # 本服务通过网关调用 LLM，base_url 留空则启动时报错退出。
 llm:

@@ -26,6 +26,7 @@ interface CfgFile {
     session_max_resume?: number;
     session_max_age_days?: number;
     session_idle_days?: number;
+    agent_store_retention_days?: number;
   };
   llm?: {
     base_url?: string;
@@ -76,6 +77,7 @@ export interface Config {
     session_max_resume: number;
     session_max_age_days: number;
     session_idle_days: number;
+    agent_store_retention_days: number;
   };
   llm: {
     base_url: string;
@@ -189,6 +191,8 @@ export function loadConfig(): Config {
       // 会话闲置（自最后活动 updated_ts 起算）超过该天数后自动关闭，不再可 resume；
       // 记录与工作目录仍保留到 retention_days 才清理。
       session_idle_days: envInt('SESSION_IDLE_DAYS', y.session_idle_days ?? 7),
+      // 数据共享（agent-store.db）条目滚动过期天数
+      agent_store_retention_days: envInt('AGENT_STORE_RETENTION_DAYS', y.agent_store_retention_days ?? 7),
     },
     llm: {
       base_url: llmBaseUrl,

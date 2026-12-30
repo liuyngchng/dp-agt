@@ -318,6 +318,8 @@ cmd_up() {
   export ONLYOFFICE_INTERNAL_BASE_URL="${ONLYOFFICE_INTERNAL_BASE_URL:-http://dp-agt-control:22001}"
   export ONLYOFFICE_JWT_SECRET="${ONLYOFFICE_JWT_SECRET:-}"
   export ONLYOFFICE_DOWNLOAD_PORT="${ONLYOFFICE_DOWNLOAD_PORT:-22001}"
+  # 数据共享接口地址：单机/同网络默认容器名；多机部署 export DP_AGENT_STORE_URL=https://<控制面宿主机IP>:20001/api/store
+  export DP_AGENT_STORE_URL="${DP_AGENT_STORE_URL:-https://dp-agt-control:20001/api/store}"
 
   local host_ip
   host_ip=$(ip -4 addr show scope global | grep -oP '(?<=inet\s)\d+(\.\d+){3}' | head -1 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}' || echo "localhost")

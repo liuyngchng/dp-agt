@@ -168,12 +168,17 @@ export function extractDisplayField(requestBody: string | null, fieldPath: strin
 }
 
 /**
- * 渲染提示词，替换 {{request.*}} 和 {{task_id}} 占位符。
+ * 渲染提示词，替换 {{request.*}}、{{task_id}} 和 {{agent_store_ns}} 占位符。
+ * {{agent_store_ns}} 渲染为接口路径的点号形式（如 doc1/auto → doc1.auto）。
  */
-export function renderPrompt(template: string, requestBody: Record<string, unknown>, taskId?: string): string {
+export function renderPrompt(template: string, requestBody: Record<string, unknown>, taskId?: string, interfacePath?: string): string {
   let result = template;
   if (taskId) {
     result = result.replace(/\{\{task_id\}\}/g, taskId);
+  }
+  if (interfacePath) {
+    const ns = interfacePath.replace(/\//g, '.');
+    result = result.replace(/\{\{agent_store_ns\}\}/g, ns);
   }
   return result.replace(
     /\{\{(request\.[^}]+)\}\}/g,

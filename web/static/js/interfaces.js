@@ -29,6 +29,7 @@ async function initNav() {
                 if (tab.dataset.tab === 'paths') { loadInterfaces(); }
                 else if (tab.dataset.tab === 'interfaces') { switchInterfaceTab('templates'); loadConfigKeys(); loadPreview(); }
                 else if (tab.dataset.tab === 'memory') { switchMemoryTab('list'); }
+                else if (tab.dataset.tab === 'agent-store') { switchAgentStoreTab('browse'); }
                 else if (tab.dataset.tab === 'simulate') loadSimulateTab();
                 else if (tab.dataset.tab === 'tasks') loadTasks();
                 else if (tab.dataset.tab === 'monitor') { loadMonitor(); startMonitorTimer(); }

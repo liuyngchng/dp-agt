@@ -176,3 +176,5 @@ curl -s -k --noproxy '*' -w'\n' -X POST "${DP_DOC_DOC_UTIL_URL}/convert/doc" \
     如确需解压，解压到 `"$DP_TASK_ID"_extract` 这类唯一目录名，不要用 `docx_extract` 等固定名。
 
 {{section:callback:callback.url}}
+
+{{section:agent-store:agent_store.api_token}}
