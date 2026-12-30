@@ -29,7 +29,7 @@ async function loadMemories() {
             const isDb = m.kind === 'db';
             const editBtn = isDb
                 ? `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="previewMemoryDb('${escJs(m.filename)}')" title="浏览" style="margin-right:4px;"><i class="fas fa-eye"></i></button>`
-                : `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="previewMemory('${escJs(m.filename)}')" title="编辑" style="margin-right:4px;"><i class="fas fa-edit"></i></button>`;
+                : `<button class="cfg-btn-sm cfg-btn-icon cfg-btn-icon-primary" onclick="previewMemory('${escJs(m.filename)}')" title="预览" style="margin-right:4px;"><i class="fas fa-eye"></i></button>`;
             const typeBadge = isDb
                 ? `<span class="badge" style="margin-left:6px;background:#5c6bc0;color:#fff;font-size:0.7rem;padding:2px 6px;border-radius:4px;">db</span>`
                 : '';
