@@ -510,7 +510,7 @@ async function previewSessionFile(relPath) {
                 // .json 文件：先 pretty 化再展示。渲染态包成 ```json 代码块（保留换行 + 语法高亮），源码态显示纯 pretty 文本。
                 if (relLower.endsWith('.json')) {
                     let pretty = raw;
-                    try { pretty = JSON.stringify(JSON.parse(raw), null, 2); } catch (e) { /* 非法 JSON 原样展示 */ }
+                    try { pretty = JSON.stringify(sanitizeJsonValue(JSON.parse(raw)), null, 2); } catch (e) { /* 非法 JSON 原样展示 */ }
                     bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', tocId: 'sessionFilePreviewToc', btnId: 'sessionFilePreviewModeBtn', raw: '```json\n' + pretty + '\n```', sourceRaw: pretty });
                 } else {
                     bindMdMode({ contentId: 'sessionFilePreviewContent', renderId: 'sessionFilePreviewRender', tocId: 'sessionFilePreviewToc', btnId: 'sessionFilePreviewModeBtn', raw: raw });

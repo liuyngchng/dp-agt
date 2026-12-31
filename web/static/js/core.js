@@ -524,7 +524,28 @@ function bindMdMode(opts) {
 function fmtTs(s) { if (!s) return '-'; /* 数据库 created_at / finished_at 为 ISO，格式化为秒 */ try { const d = new Date(s); if (isNaN(d.getTime())) return s; const p = (n) => String(n).padStart(2,'0'); return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); } catch { return s; } }
 /** 时间线用：保留毫秒。已格式化的时间直接返回，否则从 ISO 转换 */
 function fmtTimelineTs(s) { if (!s) return ''; if (/^\d{2}:\d{2}:\d{2}/.test(s)) return s; /* 旧 HH:MM:ss.SSS */ if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(s)) return s; /* 已是 YYYY-MM-DD HH:MM:ss(.SSS) */ try { const d = new Date(s); if (isNaN(d.getTime())) return s; const p = (n) => String(n).padStart(2,'0'); return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) + '.' + String(d.getMilliseconds()).padStart(3,'0'); } catch { return s; } }
-function jsonFmt(v) { if (typeof v === 'string') try { return JSON.stringify(JSON.parse(v), null, 2); } catch { return v; } return JSON.stringify(v, null, 2); }
+// JSON 预览字符串值截断阈值：超过该长度的字符串只展示前段 + 截断提示，
+// 避免 docx_base64 等超大单行字段在预览时撑爆渲染 / 卡死页面。
+const JSON_PREVIEW_STR_MAX = 1000;
+function sanitizeJsonValue(v) {
+    if (typeof v === 'string') {
+        if (v.length > JSON_PREVIEW_STR_MAX) {
+            return v.slice(0, JSON_PREVIEW_STR_MAX) + ' … [已截断，原长度 ' + v.length + ' 字符]';
+        }
+        return v;
+    }
+    if (Array.isArray(v)) return v.map(sanitizeJsonValue);
+    if (v && typeof v === 'object') {
+        const out = {};
+        for (const k in v) out[k] = sanitizeJsonValue(v[k]);
+        return out;
+    }
+    return v;
+}
+function jsonFmt(v) {
+    if (typeof v === 'string') { try { v = JSON.parse(v); } catch { return v; } }
+    return JSON.stringify(sanitizeJsonValue(v), null, 2);
+}
 function statusText(s) {
     const map = {
         pending: '排队中',
