@@ -1015,7 +1015,8 @@ th.col-seq { text-align: center; }
     margin: 0;
     font-size: 100%;
     background: transparent;
-    white-space: pre;
+    white-space: pre-wrap;
+    word-break: break-all;
 }
 .md-render table {
     border-collapse: collapse;
