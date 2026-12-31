@@ -541,8 +541,8 @@
 
                         <div class="form-g" style="max-width:610px;">
                             <label>任务最大执行时长（分钟）</label>
-                            <input type="number" id="taskMaxDuration" min="10" step="1" placeholder="例如 30" style="width:100%;">
-                            <div style="color:#888;font-size:0.8rem;margin-top:6px;">最后一道防线：任务开始执行后超过该时长仍未完成即强制取消；最小 10 分钟。</div>
+                            <input type="number" id="taskMaxDuration" min="10" max="60" step="1" placeholder="例如 30" style="width:100%;">
+                            <div style="color:#888;font-size:0.8rem;margin-top:6px;">最后一道防线：任务开始执行后超过该时长仍未完成即强制取消；取值 10~60 分钟。</div>
                         </div>
 
                         <h3 style="margin-top:24px;border-top:1px solid #e0e3e8;padding-top:20px;">对外 API 认证</h3>

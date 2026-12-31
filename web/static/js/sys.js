@@ -11,9 +11,10 @@ async function loadSysConfig() {
             document.getElementById('sysName').value = sysName;
             document.getElementById('sessionKey').value = json.data.sys.session_key || '';
             document.getElementById('displayField').value = json.data.sys.display_field || '';
-            // 后端单位为毫秒，界面按「分钟」展示；后端已保证 >=10 分钟
+            // 后端单位为毫秒，界面按「分钟」展示；取值钳制在 [10, 60] 分钟
             const taskMaxMs = parseInt(json.data.sys.task_max_duration_ms || '', 10);
-            document.getElementById('taskMaxDuration').value = (Number.isFinite(taskMaxMs) && taskMaxMs >= 600000) ? String(Math.round(taskMaxMs / 60000)) : '30';
+            const taskMaxMin = Math.min(60, Math.max(10, Math.round(taskMaxMs / 60000)));
+            document.getElementById('taskMaxDuration').value = Number.isFinite(taskMaxMs) ? String(taskMaxMin) : '30';
             // 同步更新页面标题和 header
             const title = sysName;
             document.getElementById('pageTitle').textContent = title;
@@ -137,11 +138,11 @@ async function submitChangePwd(e) {
 document.getElementById('changePwdForm').addEventListener('submit', submitChangePwd);
 
 async function saveSysConfig() {
-    // 任务最大执行时长：最小 10 分钟，非法/过小值阻止保存（后端仍会兜底钳制）
+    // 任务最大执行时长：取值必须在 [10, 60] 分钟之间，非法/越界值阻止保存（后端仍会兜底钳制）
     const maxDurationRaw = document.getElementById('taskMaxDuration').value.trim();
     const maxDurationMin = parseInt(maxDurationRaw, 10);
-    if (!Number.isFinite(maxDurationMin) || maxDurationMin < 10) {
-        toast('任务最大执行时长不能小于 10 分钟', 'error');
+    if (!Number.isFinite(maxDurationMin) || maxDurationMin < 10 || maxDurationMin > 60) {
+        toast('任务最大执行时长必须在 10~60 分钟之间', 'error');
         return;
     }
     try {

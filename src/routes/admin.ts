@@ -13,7 +13,7 @@ import { getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk';
 import type { RunSdkOptions, RunRequest } from '../types.js';
 import { interfacesStore, taskLogsStore, configStore, usersStore, sessionsStore, hashPasswordSync, promptConfigStore, getDb, sdkTracesStore, exportJobsStore, promptVersionStore } from '../store.js';
 import { subscribe, unsubscribe, sendSSE } from '../services/sse-bus.js';
-import { cancelTask, cancelBySessionKeyInQueue, getRunningCount, getPendingCount, TASK_MAX_DURATION_MIN_MS, TASK_MAX_DURATION_DEFAULT_MS } from '../services/task-queue.js';
+import { cancelTask, cancelBySessionKeyInQueue, getRunningCount, getPendingCount, TASK_MAX_DURATION_MIN_MS, TASK_MAX_DURATION_MAX_MS, TASK_MAX_DURATION_DEFAULT_MS } from '../services/task-queue.js';
 import { getRunnerByName, getRunnerById, getRunnerHttpConfig, getRunnersOverview, markDispatched, markFinished, selectRunner } from '../services/dispatcher.js';
 import { proxyGet, proxyDelete, streamRun, cancelRunnerTask } from '../services/runner-client.js';
 import { getLogger } from '../logger.js';
@@ -1652,11 +1652,13 @@ export function createAdminRouter(cfg: Config): Router {
       configStore.set('sys.display_field', sys.display_field.trim(), '任务展示字段（JSON 根路径）');
     }
     if (sys && sys.task_max_duration_ms !== undefined) {
-      // 任务最大执行时长（毫秒）：最小 10 分钟（TASK_MAX_DURATION_MIN_MS），非法值/过小值一律钳制到最小值，
-      // 防止误配成 0 或极短时长导致任务被频繁误杀、系统无法正常运行。
+      // 任务最大执行时长（毫秒）：取值钳制在 [10, 60] 分钟之间（TASK_MAX_DURATION_MIN_MS ~ MAX_MS），
+      // 非法值回默认；防止误配成 0/极短导致任务被频繁误杀，或过长导致任务长时间占住资源。
       const n = Number(sys.task_max_duration_ms);
-      const v = Number.isFinite(n) ? Math.max(TASK_MAX_DURATION_MIN_MS, Math.round(n)) : TASK_MAX_DURATION_MIN_MS;
-      configStore.set('sys.task_max_duration_ms', String(v), '任务最大执行时长（毫秒，最小 10 分钟）');
+      const v = Number.isFinite(n)
+        ? Math.min(TASK_MAX_DURATION_MAX_MS, Math.max(TASK_MAX_DURATION_MIN_MS, Math.round(n)))
+        : TASK_MAX_DURATION_DEFAULT_MS;
+      configStore.set('sys.task_max_duration_ms', String(v), '任务最大执行时长（毫秒，10~60 分钟）');
     }
     if (api) {
       configStore.set(

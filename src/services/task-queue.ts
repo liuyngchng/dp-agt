@@ -23,6 +23,8 @@ const log = getLogger();
 
 /** 任务最大执行时长（墙钟）的最小允许值：10 分钟。小于该值视为无效，防止误配导致系统频繁误杀任务。 */
 export const TASK_MAX_DURATION_MIN_MS = 10 * 60 * 1000;
+/** 任务最大执行时长（墙钟）的最大允许值：60 分钟。超过该值视为无效，防止误配导致任务长时间占住资源。 */
+export const TASK_MAX_DURATION_MAX_MS = 60 * 60 * 1000;
 /** 任务最大执行时长的默认值：30 分钟（系统初始化时写入 config 表）。 */
 export const TASK_MAX_DURATION_DEFAULT_MS = 30 * 60 * 1000;
 
@@ -102,12 +104,14 @@ function currentDisplayFieldPath(): string {
   return cfg.sys.display_field ?? '';
 }
 
-/** 当前生效的任务最大执行时长（毫秒）。默认 30 分钟，最小 10 分钟；非法/过小值一律钳制到最小值。 */
+/** 当前生效的任务最大执行时长（毫秒）。默认 30 分钟，取值钳制在 [10, 60] 分钟之间；非法值回到默认值。 */
 function currentTaskMaxDurationMs(): number {
   const stored = configStore.get('sys.task_max_duration_ms');
   if (stored !== undefined) {
     const n = parseInt(stored, 10);
-    if (Number.isFinite(n)) return Math.max(TASK_MAX_DURATION_MIN_MS, n);
+    if (Number.isFinite(n)) {
+      return Math.min(TASK_MAX_DURATION_MAX_MS, Math.max(TASK_MAX_DURATION_MIN_MS, n));
+    }
   }
   return TASK_MAX_DURATION_DEFAULT_MS;
 }
