@@ -292,6 +292,18 @@ function seedDefaults(db: Database.Database) {
       'INSERT INTO users (username, password_hash, role, note, must_change_pwd, created_at, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?)'
     ).run('admin', hashPasswordSync('admin'), 1, '默认管理员', 1, nowReadable(), nowTs());
   }
+
+  // 系统级默认值：仅在 key 不存在时写入，不覆盖管理员已保存的值。
+  // task_max_duration_ms：任务自进入 processing 起的最大执行时长（毫秒），1800000 = 30 分钟；0 = 不限制。
+  const sysDefaults: Array<{ key: string; value: string; note: string }> = [
+    { key: 'sys.task_max_duration_ms', value: '1800000', note: '任务最大执行时长（毫秒，0=不限制）' },
+  ];
+  const insertDefault = db.prepare(
+    'INSERT OR IGNORE INTO config (key, value, note) VALUES (?, ?, ?)'
+  );
+  for (const d of sysDefaults) {
+    insertDefault.run(d.key, d.value, d.note);
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════

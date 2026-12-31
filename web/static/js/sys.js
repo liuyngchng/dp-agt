@@ -11,6 +11,9 @@ async function loadSysConfig() {
             document.getElementById('sysName').value = sysName;
             document.getElementById('sessionKey').value = json.data.sys.session_key || '';
             document.getElementById('displayField').value = json.data.sys.display_field || '';
+            // 后端单位为毫秒，界面按「分钟」展示，0/空 = 不限制
+            const taskMaxMs = parseInt(json.data.sys.task_max_duration_ms || '', 10);
+            document.getElementById('taskMaxDuration').value = (Number.isFinite(taskMaxMs) && taskMaxMs > 0) ? String(taskMaxMs / 60000) : '';
             // 同步更新页面标题和 header
             const title = sysName;
             document.getElementById('pageTitle').textContent = title;
@@ -142,7 +145,11 @@ async function saveSysConfig() {
                 sys: {
                     name: document.getElementById('sysName').value,
                     session_key: document.getElementById('sessionKey').value,
-                    display_field: document.getElementById('displayField').value
+                    display_field: document.getElementById('displayField').value,
+                    task_max_duration_ms: (() => {
+                        const m = parseInt(document.getElementById('taskMaxDuration').value, 10);
+                        return (Number.isFinite(m) && m > 0) ? m * 60000 : 0;
+                    })()
                 },
                 api: {
                     auth_enabled: document.getElementById('apiAuthEnabled').checked,

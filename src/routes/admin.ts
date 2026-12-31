@@ -1620,6 +1620,7 @@ export function createAdminRouter(cfg: Config): Router {
     const name = configStore.get('sys.name') || '';
     const sessionKey = configStore.get('sys.session_key') ?? cfg.sys.session_key ?? '';
     const displayField = configStore.get('sys.display_field') ?? cfg.sys.display_field ?? '';
+    const taskMaxDurationMs = configStore.get('sys.task_max_duration_ms') ?? '1800000';
     const apiAuthEnabled = configStore.get('api_auth_enabled');
     // token 已哈希存储（用于校验），同时存 AES-GCM 密文（用于回显）；
     // 回显仅对管理员可见，密文无法通过 secrets.key 之外的方式解密
@@ -1628,7 +1629,7 @@ export function createAdminRouter(cfg: Config): Router {
     res.json({
       code: 0,
       data: {
-        sys: { name, session_key: sessionKey, display_field: displayField },
+        sys: { name, session_key: sessionKey, display_field: displayField, task_max_duration_ms: taskMaxDurationMs },
         api: {
           auth_enabled: apiAuthEnabled === '1',
           auth_token: apiAuthToken ?? '', // 明文回显（仅管理员）
@@ -1640,7 +1641,7 @@ export function createAdminRouter(cfg: Config): Router {
 
   router.put('/admin/sys-config', (req: Request, res: Response) => {
     const { sys, api } = req.body as {
-      sys?: { name?: string; session_key?: string; display_field?: string };
+      sys?: { name?: string; session_key?: string; display_field?: string; task_max_duration_ms?: number | string };
       api?: { auth_enabled?: boolean; auth_token?: string };
     };
     if (sys && typeof sys.name === 'string' && sys.name.trim()) {
@@ -1653,6 +1654,12 @@ export function createAdminRouter(cfg: Config): Router {
     if (sys && typeof sys.display_field === 'string') {
       // 列表/详情展示字段：空 = 不显示标题列；支持点号嵌套（如 form_data.标题）
       configStore.set('sys.display_field', sys.display_field.trim(), '任务展示字段（JSON 根路径）');
+    }
+    if (sys && sys.task_max_duration_ms !== undefined) {
+      // 任务最大执行时长（毫秒）：0 = 不限制；非法/负数按 0（不限制）处理
+      const n = Number(sys.task_max_duration_ms);
+      const v = Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+      configStore.set('sys.task_max_duration_ms', String(v), '任务最大执行时长（毫秒，0=不限制）');
     }
     if (api) {
       configStore.set(
@@ -1670,7 +1677,7 @@ export function createAdminRouter(cfg: Config): Router {
       }
     }
     const cu = getCurrentUser(req);
-    log.info({ by: cu?.uname, from_ip: clientIp(req), sys_name: sys?.name, session_key: sys?.session_key, display_field: sys?.display_field, api_auth_enabled: api?.auth_enabled }, 'admin_update_sys_config');
+    log.info({ by: cu?.uname, from_ip: clientIp(req), sys_name: sys?.name, session_key: sys?.session_key, display_field: sys?.display_field, task_max_duration_ms: sys?.task_max_duration_ms, api_auth_enabled: api?.auth_enabled }, 'admin_update_sys_config');
     res.json({ code: 0, message: '保存成功' });
   });
 

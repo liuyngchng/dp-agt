@@ -90,6 +90,16 @@ runner:
 | `runner.connect_timeout_ms` | `RUNNER_CONNECT_TIMEOUT_MS` | 5000 | 连接超时 |
 | `runner.request_timeout_ms` | `RUNNER_REQUEST_TIMEOUT_MS` | 15000 | 短请求超时 |
 
+**任务最大执行时长**（最后一道防线）：
+
+| 配置 | 默认值 | 说明 |
+|------|--------|------|
+| `sys.task_max_duration_ms` | 1800000（30 分钟） | 任务自进入 `processing` 起的最大墙钟时长，超过即强制取消；`0` = 不限制 |
+
+- 默认值在系统初始化时写入数据库 `config` 表，可在管理后台「系统管理 → 系统设置」在线修改（单位：分钟），改后立即生效，无需重启、也无需改 `cfg.yml`。
+- 与 `llm.timeout_ms`（无活动滑动超时）相互独立：前者卡「总时长」，后者卡「连续无消息时长」，任一触发都会中断任务。
+- 触发后任务状态记为 `failed`，`error_message` 为「任务执行超过最大时长…」。
+
 **runner 侧环境变量**（不读 `cfg.yml`/SQLite）：
 
 | 变量 | 默认 | 说明 |

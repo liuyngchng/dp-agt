@@ -77,6 +77,16 @@ function currentDisplayFieldPath(): string {
   return cfg.sys.display_field ?? '';
 }
 
+/** 当前生效的任务最大执行时长（毫秒）。默认 30 分钟，0 = 不限制。系统初始化时已写入 config 表。 */
+function currentTaskMaxDurationMs(): number {
+  const stored = configStore.get('sys.task_max_duration_ms');
+  if (stored !== undefined) {
+    const n = parseInt(stored, 10);
+    if (Number.isFinite(n)) return n;
+  }
+  return 1800000; // 30 分钟（兜底默认，正常情况下由 seedDefaults 写入 config 表）
+}
+
 /** 按点号路径从请求体提取字符串值（缺失/空 → null），用于落库 title / session_key 快照 */
 function extractFieldValue(body: Record<string, unknown>, keyPath: string): string | null {
   if (!keyPath) return null;
@@ -91,6 +101,8 @@ async function processItem(item: WorkerItem): Promise<void> {
   const sessionKey = item.sessionKey;
   let timeoutFired = false;
   let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+  let wallClockFired = false;
+  let wallClockTimer: ReturnType<typeof setTimeout> | undefined;
 
   try {
     // 在链上等待期间被取消：直接置为 cancelled，不再启动 SDK
@@ -107,6 +119,20 @@ async function processItem(item: WorkerItem): Promise<void> {
     // 状态 → processing（started_ts 供看门狗判定「处理了多久」，用 created_ts 会误算排队时间；started_at 为人读时间）
     taskLogsStore.updateResult(task_id, { status: 'processing', started_ts: nowTs(), started_at: nowLocal() });
     log.info({ task_id, sessionKey, path: interfacePath }, 'task_processing');
+
+    // ── 最后一道防线：任务自进入 processing 起的最大墙钟时长，超过即强制取消 ──
+    // 与下面的滑动超时（无活动超时）相互独立：即使任务持续有消息（滑动超时一直续期），
+    // 超过该上限也一律中断，防止「假活」或无限循环导致任务永不结束。
+    const wallClockMaxMs = currentTaskMaxDurationMs();
+    if (wallClockMaxMs > 0) {
+      wallClockTimer = setTimeout(() => {
+        if (!abortController.signal.aborted) {
+          wallClockFired = true;
+          log.warn({ task_id, sessionKey, maxMs: wallClockMaxMs }, 'task_max_duration_force_abort');
+          abortController.abort();
+        }
+      }, wallClockMaxMs);
+    }
 
     // 从磁盘读取提示词模板（DB 的 prompt 列已废弃）
     const template = loadPromptFromDisk(interfacePath);
@@ -199,7 +225,7 @@ async function processItem(item: WorkerItem): Promise<void> {
     }
 
     // 被管理员手动停止：状态应记为 cancelled
-    if (wasAborted && !timeoutFired) {
+    if (wasAborted && !timeoutFired && !wallClockFired) {
       taskLogsStore.updateResult(task_id, {
         status: 'cancelled' as TaskStatus,
         session_id: result.sessionId || null,
@@ -209,6 +235,20 @@ async function processItem(item: WorkerItem): Promise<void> {
       });
       if (result.trace) sdkTracesStore.upsert(task_id, result.trace);
       log.info({ task_id, sessionKey, status: 'cancelled' }, 'task_cancelled');
+      return;
+    }
+
+    // 最大墙钟时长：强制中断，记为 failed
+    if (wasAborted && wallClockFired) {
+      taskLogsStore.updateResult(task_id, {
+        status: 'failed' as TaskStatus,
+        session_id: result.sessionId || null,
+        sdk_output: result.rawOutput,
+        error_message: '任务执行超过最大时长（' + wallClockMaxMs + 'ms），已强制取消',
+        finished_at: nowLocal(),
+      });
+      if (result.trace) sdkTracesStore.upsert(task_id, result.trace);
+      log.error({ task_id, sessionKey, maxMs: wallClockMaxMs }, 'task_max_duration_failed');
       return;
     }
 
@@ -259,6 +299,7 @@ async function processItem(item: WorkerItem): Promise<void> {
     log.error({ task_id, sessionKey, path: interfacePath, error: msg }, 'task_unexpected_error');
   } finally {
     if (timeoutTimer) clearTimeout(timeoutTimer);
+    if (wallClockTimer) clearTimeout(wallClockTimer);
   }
 }
 

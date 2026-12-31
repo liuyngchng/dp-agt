@@ -539,6 +539,12 @@
                             <div style="color:#888;font-size:0.8rem;margin-top:6px;">过程跟踪 / 结果审查列表中「标题」列取该字段值；未配置时整列隐藏。</div>
                         </div>
 
+                        <div class="form-g" style="max-width:610px;">
+                            <label>任务最大执行时长（分钟）</label>
+                            <input type="number" id="taskMaxDuration" min="0" step="1" placeholder="例如 30，留空或 0 = 不限制" style="width:100%;">
+                            <div style="color:#888;font-size:0.8rem;margin-top:6px;">最后一道防线：任务开始执行后超过该时长仍未完成即强制取消（0 = 不限制）。</div>
+                        </div>
+
                         <h3 style="margin-top:24px;border-top:1px solid #e0e3e8;padding-top:20px;">对外 API 认证</h3>
                         <p style="color:#888;margin-bottom:12px;font-size:0.85rem;">
                             启用后调用 <code>POST /api/v1/{path}</code> 必须携带 <code>X-Api-Key: &lt;token&gt;</code> 头。
