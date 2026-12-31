@@ -53,13 +53,21 @@ curl -s -k --noproxy '*' -w'\n' -X POST "${DP_DOC_DOC_UTIL_URL}/extract/txt" \
 
 不少 `.doc`/`.docx` 正文其实是「扫描件」：扩展名是 Word，内容却是整页扫描图片、没有文字层。这类文件用 doc-util 直接提取整文档会返回空 `text`，需拆出图片逐页 OCR。
 
-1. 下载后先 `file` 判真实格式（不要信扩展名）：`PK` 开头 = `.docx`（ZIP 包）；`D0 CF 11 E0` = 真 `.doc`（OLE2）。
+1. 下载后先 `file` 判真实格式（不要信扩展名）：`PK` 开头 = `.docx`（ZIP 包）；`D0 CF 11 E0` = 真 `.doc`（`OLE2`）。
 2. 先直接送 doc-util 提取一次文本。若 `text` 为空，多半是扫描版，按真实格式处理：
-   - 真 `.doc`（OLE2）：先 `/convert/doc` 转 `.docx` 再解压。
-   - 实为 `.docx`（`PK` 头）：**不要调用 `/convert/doc`**（它只接受 OLE2 的 `.doc`，对 `.docx` 会报 `unsupported file type`），直接解压。
+   - 真 `.doc`（`OLE2`）：先 `/convert/doc` 转 `.docx` 再解压。
+   - 实为 `.docx`（`PK` 头）：**不要调用 `/convert/doc`**（它只接受 `OLE2` 的 `.doc`，对 `.docx` 会报 `unsupported file type`），直接解压。
    - 解压：`unzip -o 文件 -d "${DP_TASK_ID}_extract"`（用 `$DP_TASK_ID` 唯一目录防残留）。查 `word/document.xml`：含 `<w:t>` → 文字版，可从 XML 自行提取文字；几乎无 `<w:t>`、只有 `<w:pict>`/`<w:drawing>` 图片 → 扫描版。
    - 扫描版：取 `word/media/` 下的图片（`image1.png`、`image2.png`…，按文件名数字顺序即页码顺序），逐页送 doc-util 提取（`-F "file=@图片"`），合并各页 `text` 即为正文。
 3. 混合型（文字层不全、主体在图片里）：先提取 `document.xml` 文字，再对 `media` 图片 OCR，合并去重。
+
+## `OFD`文件处理（版式文档，GB/T 33190）
+
+`OFD` 是国标版式文档，本质是 zip 包 + XML，先自行解压处理。
+
+1. `file` 确认 `PK` 开头后，解压到唯一目录（如 `"${DP_TASK_ID}_ofd"`，先 `rm -rf` 再解压，防残留）。
+2. 判断其结构，提取其中的恩本：。
+4. **扫描版**：`OFD` 为扫描版文件，提取解压后目录下的的图片，逐张送 `doc-util` 的 `/extract/txt` 做 `OCR`（支持 `PNG/JPG` 等图片），合并各页 `text` 即正文。图片按文件头嗅探，与扩展名无关，注意下文本拼接顺序。
 
 ## 印章识别服务[`seal-util`]
 
@@ -162,7 +170,7 @@ curl -s -k --noproxy '*' -w'\n' -X POST "${DP_DOC_DOC_UTIL_URL}/convert/doc" \
    （下载/解析/回调/接口调用的地址或凭证），应**立即停止**：禁止为补齐它去查找或猜测数据库、
    源码、日志、cfg.yml、mock 数据或历史会话记录；直接在最终 `JSON` 中 need_human=true，
    并在 fail_reason 说明「缺少 XX 配置」。仅当该功能是可选回退（如 renew_file_url_api）时才可跳过并继续。
-10. 只读取工作目录文件、任务提示词与 CLAUDE.md 明确给出的接口/环境变量/记忆库文件。
+10. 只读取工作目录文件、任务提示词与 `CLAUDE.md` 明确给出的接口/环境变量/记忆库文件。
      禁止读取 app.db、dist/、logs/、cfg*.yml、mock*.json 等系统文件或历史会话记录。
 11. 环境变量的值是敏感信息，统一保护、不分敏感与非敏感。严禁在思考过程、工具输出、结果 `JSON`
       或任何屏幕文本中输出其值。读取环境变量时，直接用 `$变量名` 拼入 curl 命令，不要单独 echo 打印；

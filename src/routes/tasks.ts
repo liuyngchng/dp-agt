@@ -119,6 +119,35 @@ export function createTasksRouter(): Router {
     });
   });
 
+  // GET /api/v1/task/status?taskid=xxx — 仅查询任务状态（轻量，只返回 status）
+  router.get('/api/v1/task/status', (req: Request, res: Response) => {
+    const taskId = typeof req.query.taskid === 'string' ? req.query.taskid : '';
+    const fromIp = req.ip || '';
+    if (!taskId) {
+      log.warn({ from_ip: fromIp }, 'api_task_status_missing_taskid');
+      res.status(400).json({ code: 1001, message: '缺少 taskid 参数', task_id: '' });
+      return;
+    }
+
+    const task = taskLogsStore.get(taskId);
+    if (!task) {
+      log.warn({ from_ip: fromIp, task_id: taskId }, 'api_task_status_not_found');
+      res.status(404).json({ code: 1001, message: '任务不存在', task_id: '' });
+      return;
+    }
+
+    log.info({ from_ip: fromIp, task_id: taskId, status: task.status }, 'api_task_status');
+    res.json({
+      code: 0,
+      timestamp: now(),
+      message: 'success',
+      task_id: task.task_id,
+      data: {
+        status: task.status,
+      },
+    });
+  });
+
   // GET /api/v1/task/audit/:task_id?format=json|html — 任务审计日志时间线
   router.get('/api/v1/task/audit/:task_id', (req: Request, res: Response) => {
     const { task_id } = req.params;
