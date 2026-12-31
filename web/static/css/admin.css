@@ -481,6 +481,7 @@ header p {
 
 .form-g input[type="text"],
 .form-g input[type="password"],
+.form-g input[type="number"],
 .form-g textarea,
 .form-g select {
     width: 100%;

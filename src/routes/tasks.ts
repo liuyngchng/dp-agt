@@ -54,24 +54,20 @@ export function createTasksRouter(): Router {
     }
 
     // pending → 从队列移除并置 cancelled；processing → 中断 SDK 执行
-    const cancelled = cancelTask(task_id);
+    const cancelled = cancelTask(task_id, 'api');
 
     if (cancelled?.cancelled === 'processing') {
       // 处理中：置为 cancelled，但让 runAgent 收尾后最终覆盖 finished 信息；
       // 这里先标记，避免其它并发请求重复取消。
       taskLogsStore.updateStatus(task_id, 'cancelled');
-      log.info({ from_ip: fromIp, task_id, mode: 'processing' }, 'api_cancel_task_ok');
+      log.info({ from_ip: fromIp, task_id, mode: 'processing', source: 'api' }, 'api_cancel_task_ok');
       res.json({ code: 0, message: '任务停止中', task_id });
       return;
     }
 
     if (cancelled?.cancelled === 'pending') {
-      taskLogsStore.updateResult(task_id, {
-        status: 'cancelled',
-        error_message: '任务已被管理员取消',
-        finished_at: nowReadable(),
-      });
-      log.info({ from_ip: fromIp, task_id, mode: 'pending' }, 'api_cancel_task_ok');
+      // cancelTask 内部已对 pending 任务落库 cancelled + error_message
+      log.info({ from_ip: fromIp, task_id, mode: 'pending', source: 'api' }, 'api_cancel_task_ok');
       res.json({ code: 0, message: '任务已取消', task_id });
       return;
     }

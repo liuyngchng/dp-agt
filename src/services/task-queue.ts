@@ -21,6 +21,29 @@ import type { SdkResult } from './sdk-runner.js';
 
 const log = getLogger();
 
+/** 任务最大执行时长（墙钟）的最小允许值：10 分钟。小于该值视为无效，防止误配导致系统频繁误杀任务。 */
+export const TASK_MAX_DURATION_MIN_MS = 10 * 60 * 1000;
+/** 任务最大执行时长的默认值：30 分钟（系统初始化时写入 config 表）。 */
+export const TASK_MAX_DURATION_DEFAULT_MS = 30 * 60 * 1000;
+
+/** 任务被取消的来源，用于在日志与 task_logs.error_message 中区分不同取消入口 */
+export type CancelSource =
+  | 'admin'             // 管理后台「取消任务」
+  | 'api'               // 对外 API DELETE /api/v1/tasks/:id
+  | 'session_delete'    // 删除会话连带取消（按 session_key / session_id）
+  | 'session_id_delete';
+
+/** 把取消来源映射为落库的中文 error_message */
+function cancelErrorMessage(source: CancelSource | undefined): string {
+  switch (source) {
+    case 'admin': return '任务已被管理员取消';
+    case 'api': return '任务已被外部接口取消';
+    case 'session_delete':
+    case 'session_id_delete': return '关联会话已被删除，任务已取消';
+    default: return '任务已被取消';
+  }
+}
+
 type WorkerItem = {
   task_id: string;
   path: string;
@@ -36,6 +59,8 @@ type WorkerItem = {
   runnerId?: string | null;
   /** 本次任务使用的稳定 session_id（workdir 命名 / 看门狗定位子进程用） */
   sessionId?: string;
+  /** 任务被取消的来源（管理员 / API / 删除会话），用于落库 error_message 与日志溯源 */
+  cancelSource?: CancelSource;
 };
 
 let cfg: Config;
@@ -77,14 +102,14 @@ function currentDisplayFieldPath(): string {
   return cfg.sys.display_field ?? '';
 }
 
-/** 当前生效的任务最大执行时长（毫秒）。默认 30 分钟，0 = 不限制。系统初始化时已写入 config 表。 */
+/** 当前生效的任务最大执行时长（毫秒）。默认 30 分钟，最小 10 分钟；非法/过小值一律钳制到最小值。 */
 function currentTaskMaxDurationMs(): number {
   const stored = configStore.get('sys.task_max_duration_ms');
   if (stored !== undefined) {
     const n = parseInt(stored, 10);
-    if (Number.isFinite(n)) return n;
+    if (Number.isFinite(n)) return Math.max(TASK_MAX_DURATION_MIN_MS, n);
   }
-  return 1800000; // 30 分钟（兜底默认，正常情况下由 seedDefaults 写入 config 表）
+  return TASK_MAX_DURATION_DEFAULT_MS;
 }
 
 /** 按点号路径从请求体提取字符串值（缺失/空 → null），用于落库 title / session_key 快照 */
@@ -109,10 +134,10 @@ async function processItem(item: WorkerItem): Promise<void> {
     if (abortController.signal.aborted) {
       taskLogsStore.updateResult(task_id, {
         status: 'cancelled' as TaskStatus,
-        error_message: '任务已被管理员取消',
+        error_message: cancelErrorMessage(item.cancelSource),
         finished_at: nowLocal(),
       });
-      log.info({ task_id, sessionKey, path: interfacePath }, 'task_cancelled_before_start');
+      log.info({ task_id, sessionKey, path: interfacePath, source: item.cancelSource ?? 'unknown' }, 'task_cancelled_before_start');
       return;
     }
 
@@ -224,17 +249,17 @@ async function processItem(item: WorkerItem): Promise<void> {
       sessionsStore.upsert(result.sessionId, sessionKey);
     }
 
-    // 被管理员手动停止：状态应记为 cancelled
+    // 手动取消（管理员 / API / 删除会话）：状态应记为 cancelled，来源写进 error_message
     if (wasAborted && !timeoutFired && !wallClockFired) {
       taskLogsStore.updateResult(task_id, {
         status: 'cancelled' as TaskStatus,
         session_id: result.sessionId || null,
         sdk_output: result.rawOutput,
-        error_message: '任务已被管理员停止',
+        error_message: cancelErrorMessage(item.cancelSource),
         finished_at: nowLocal(),
       });
       if (result.trace) sdkTracesStore.upsert(task_id, result.trace);
-      log.info({ task_id, sessionKey, status: 'cancelled' }, 'task_cancelled');
+      log.info({ task_id, sessionKey, status: 'cancelled', source: item.cancelSource ?? 'unknown' }, 'task_cancelled');
       return;
     }
 
@@ -625,12 +650,14 @@ export function getPendingCount(): number {
  * - pending：直接从队列移除。
  * - 已出队（处理中 / 链上等待）：通过 AbortController 中断；
  *   链上等待的任务会在 processItem 开头检测到 abort 并直接置为 cancelled。
+ * source 标记取消来源（管理员 / API），最终写入 task_logs.error_message 便于溯源。
  * 返回被取消的任务 id 对应的状态，或 null 表示未找到可取消的任务。
  */
-export function cancelTask(taskId: string): { cancelled: 'pending' | 'processing' } | null {
+export function cancelTask(taskId: string, source: CancelSource = 'admin'): { cancelled: 'pending' | 'processing' } | null {
   // 1) 已出队的任务：中断 SDK（或标记链上等待的任务）
   const activeItem = active.get(taskId);
   if (activeItem) {
+    activeItem.cancelSource = source;
     activeItem.abortController.abort();
     return { cancelled: 'processing' };
   }
@@ -639,8 +666,16 @@ export function cancelTask(taskId: string): { cancelled: 'pending' | 'processing
   const idx = pending.findIndex((item) => item.task_id === taskId);
   if (idx >= 0) {
     const item = pending[idx];
+    item.cancelSource = source;
     pending.splice(idx, 1);
     item.abortController.abort(); // 防御性中断（任务已移除，无副作用）
+    // 排队中的任务不会被 processItem 处理，这里直接落库 cancelled 并记录来源
+    taskLogsStore.updateResult(taskId, {
+      status: 'cancelled' as TaskStatus,
+      error_message: cancelErrorMessage(source),
+      finished_at: nowLocal(),
+    });
+    log.info({ task_id: taskId, source }, 'task_cancelled_pending');
     return { cancelled: 'pending' };
   }
 
@@ -654,16 +689,26 @@ export function cancelTask(taskId: string): { cancelled: 'pending' | 'processing
  */
 export function cancelBySessionKeyInQueue(sessionKey: string | null): number {
   let count = 0;
+  const source: CancelSource = 'session_delete';
   for (const item of active.values()) {
     if (item.sessionKey === sessionKey) {
+      item.cancelSource = source;
       item.abortController.abort();
       count++;
     }
   }
   for (let i = pending.length - 1; i >= 0; i--) {
     if (pending[i].sessionKey === sessionKey) {
-      pending[i].abortController.abort();
+      const item = pending[i];
+      item.cancelSource = source;
+      item.abortController.abort();
       pending.splice(i, 1);
+      taskLogsStore.updateResult(item.task_id, {
+        status: 'cancelled' as TaskStatus,
+        error_message: cancelErrorMessage(source),
+        finished_at: nowLocal(),
+      });
+      log.info({ task_id: item.task_id, source }, 'task_cancelled_pending');
       count++;
     }
   }
@@ -676,16 +721,26 @@ export function cancelBySessionKeyInQueue(sessionKey: string | null): number {
  */
 export function cancelBySessionIdInQueue(sessionId: string): number {
   let count = 0;
+  const source: CancelSource = 'session_id_delete';
   for (const item of active.values()) {
     if (item.sessionId === sessionId || taskLogsStore.get(item.task_id)?.session_id === sessionId) {
+      item.cancelSource = source;
       item.abortController.abort();
       count++;
     }
   }
   for (let i = pending.length - 1; i >= 0; i--) {
     if (pending[i].sessionId === sessionId) {
-      pending[i].abortController.abort();
+      const item = pending[i];
+      item.cancelSource = source;
+      item.abortController.abort();
       pending.splice(i, 1);
+      taskLogsStore.updateResult(item.task_id, {
+        status: 'cancelled' as TaskStatus,
+        error_message: cancelErrorMessage(source),
+        finished_at: nowLocal(),
+      });
+      log.info({ task_id: item.task_id, source }, 'task_cancelled_pending');
       count++;
     }
   }

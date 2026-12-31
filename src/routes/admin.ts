@@ -13,7 +13,7 @@ import { getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk';
 import type { RunSdkOptions, RunRequest } from '../types.js';
 import { interfacesStore, taskLogsStore, configStore, usersStore, sessionsStore, hashPasswordSync, promptConfigStore, getDb, sdkTracesStore, exportJobsStore, promptVersionStore } from '../store.js';
 import { subscribe, unsubscribe, sendSSE } from '../services/sse-bus.js';
-import { cancelTask, cancelBySessionKeyInQueue, getRunningCount, getPendingCount } from '../services/task-queue.js';
+import { cancelTask, cancelBySessionKeyInQueue, getRunningCount, getPendingCount, TASK_MAX_DURATION_MIN_MS, TASK_MAX_DURATION_DEFAULT_MS } from '../services/task-queue.js';
 import { getRunnerByName, getRunnerById, getRunnerHttpConfig, getRunnersOverview, markDispatched, markFinished, selectRunner } from '../services/dispatcher.js';
 import { proxyGet, proxyDelete, streamRun, cancelRunnerTask } from '../services/runner-client.js';
 import { getLogger } from '../logger.js';
@@ -545,22 +545,18 @@ export function createAdminRouter(cfg: Config): Router {
       return;
     }
 
-    const cancelled = cancelTask(task_id);
+    const cancelled = cancelTask(task_id, 'admin');
 
     if (cancelled?.cancelled === 'processing') {
       taskLogsStore.updateStatus(task_id, 'cancelled');
-      log.info({ by: cu?.uname, from_ip: from_ip, task_id, mode: 'processing' }, 'admin_cancel_task_ok');
+      log.info({ by: cu?.uname, from_ip: from_ip, task_id, mode: 'processing', source: 'admin' }, 'admin_cancel_task_ok');
       res.json({ code: 0, message: '任务停止中' });
       return;
     }
 
     if (cancelled?.cancelled === 'pending') {
-      taskLogsStore.updateResult(task_id, {
-        status: 'cancelled',
-        error_message: '任务已被管理员取消',
-        finished_at: nowReadable(),
-      });
-      log.info({ by: cu?.uname, from_ip: from_ip, task_id, mode: 'pending' }, 'admin_cancel_task_ok');
+      // cancelTask 内部已对 pending 任务落库 cancelled + error_message
+      log.info({ by: cu?.uname, from_ip: from_ip, task_id, mode: 'pending', source: 'admin' }, 'admin_cancel_task_ok');
       res.json({ code: 0, message: '任务已取消' });
       return;
     }
@@ -1620,7 +1616,7 @@ export function createAdminRouter(cfg: Config): Router {
     const name = configStore.get('sys.name') || '';
     const sessionKey = configStore.get('sys.session_key') ?? cfg.sys.session_key ?? '';
     const displayField = configStore.get('sys.display_field') ?? cfg.sys.display_field ?? '';
-    const taskMaxDurationMs = configStore.get('sys.task_max_duration_ms') ?? '1800000';
+    const taskMaxDurationMs = configStore.get('sys.task_max_duration_ms') ?? String(TASK_MAX_DURATION_DEFAULT_MS);
     const apiAuthEnabled = configStore.get('api_auth_enabled');
     // token 已哈希存储（用于校验），同时存 AES-GCM 密文（用于回显）；
     // 回显仅对管理员可见，密文无法通过 secrets.key 之外的方式解密
@@ -1656,10 +1652,11 @@ export function createAdminRouter(cfg: Config): Router {
       configStore.set('sys.display_field', sys.display_field.trim(), '任务展示字段（JSON 根路径）');
     }
     if (sys && sys.task_max_duration_ms !== undefined) {
-      // 任务最大执行时长（毫秒）：0 = 不限制；非法/负数按 0（不限制）处理
+      // 任务最大执行时长（毫秒）：最小 10 分钟（TASK_MAX_DURATION_MIN_MS），非法值/过小值一律钳制到最小值，
+      // 防止误配成 0 或极短时长导致任务被频繁误杀、系统无法正常运行。
       const n = Number(sys.task_max_duration_ms);
-      const v = Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
-      configStore.set('sys.task_max_duration_ms', String(v), '任务最大执行时长（毫秒，0=不限制）');
+      const v = Number.isFinite(n) ? Math.max(TASK_MAX_DURATION_MIN_MS, Math.round(n)) : TASK_MAX_DURATION_MIN_MS;
+      configStore.set('sys.task_max_duration_ms', String(v), '任务最大执行时长（毫秒，最小 10 分钟）');
     }
     if (api) {
       configStore.set(

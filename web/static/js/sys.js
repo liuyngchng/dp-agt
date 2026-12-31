@@ -11,9 +11,9 @@ async function loadSysConfig() {
             document.getElementById('sysName').value = sysName;
             document.getElementById('sessionKey').value = json.data.sys.session_key || '';
             document.getElementById('displayField').value = json.data.sys.display_field || '';
-            // 后端单位为毫秒，界面按「分钟」展示，0/空 = 不限制
+            // 后端单位为毫秒，界面按「分钟」展示；后端已保证 >=10 分钟
             const taskMaxMs = parseInt(json.data.sys.task_max_duration_ms || '', 10);
-            document.getElementById('taskMaxDuration').value = (Number.isFinite(taskMaxMs) && taskMaxMs > 0) ? String(taskMaxMs / 60000) : '';
+            document.getElementById('taskMaxDuration').value = (Number.isFinite(taskMaxMs) && taskMaxMs >= 600000) ? String(Math.round(taskMaxMs / 60000)) : '30';
             // 同步更新页面标题和 header
             const title = sysName;
             document.getElementById('pageTitle').textContent = title;
@@ -137,6 +137,13 @@ async function submitChangePwd(e) {
 document.getElementById('changePwdForm').addEventListener('submit', submitChangePwd);
 
 async function saveSysConfig() {
+    // 任务最大执行时长：最小 10 分钟，非法/过小值阻止保存（后端仍会兜底钳制）
+    const maxDurationRaw = document.getElementById('taskMaxDuration').value.trim();
+    const maxDurationMin = parseInt(maxDurationRaw, 10);
+    if (!Number.isFinite(maxDurationMin) || maxDurationMin < 10) {
+        toast('任务最大执行时长不能小于 10 分钟', 'error');
+        return;
+    }
     try {
         const res = await fetch(API + '/sys-config', {
             method: 'PUT',
@@ -146,10 +153,7 @@ async function saveSysConfig() {
                     name: document.getElementById('sysName').value,
                     session_key: document.getElementById('sessionKey').value,
                     display_field: document.getElementById('displayField').value,
-                    task_max_duration_ms: (() => {
-                        const m = parseInt(document.getElementById('taskMaxDuration').value, 10);
-                        return (Number.isFinite(m) && m > 0) ? m * 60000 : 0;
-                    })()
+                    task_max_duration_ms: maxDurationMin * 60000
                 },
                 api: {
                     auth_enabled: document.getElementById('apiAuthEnabled').checked,

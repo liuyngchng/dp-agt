@@ -294,9 +294,9 @@ function seedDefaults(db: Database.Database) {
   }
 
   // 系统级默认值：仅在 key 不存在时写入，不覆盖管理员已保存的值。
-  // task_max_duration_ms：任务自进入 processing 起的最大执行时长（毫秒），1800000 = 30 分钟；0 = 不限制。
+  // task_max_duration_ms：任务自进入 processing 起的最大执行时长（毫秒），1800000 = 30 分钟；最小 10 分钟。
   const sysDefaults: Array<{ key: string; value: string; note: string }> = [
-    { key: 'sys.task_max_duration_ms', value: '1800000', note: '任务最大执行时长（毫秒，0=不限制）' },
+    { key: 'sys.task_max_duration_ms', value: '1800000', note: '任务最大执行时长（毫秒，最小 10 分钟）' },
   ];
   const insertDefault = db.prepare(
     'INSERT OR IGNORE INTO config (key, value, note) VALUES (?, ?, ?)'
