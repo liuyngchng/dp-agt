@@ -62,7 +62,7 @@ POST /api/v1/<path>
 {
   "code": 5000,
   "timestamp": "2026-01-01 12:02:30",
-  "message": "Claude 处理失败: <错误原因>",
+  "message": "Agent 处理失败: <错误原因>",
   "task_id": "550e8400-...",
   "linkid": "doc_001",
   "data": null
@@ -122,18 +122,16 @@ GET /api/v1/tasks
     "tasks": [
       {
         "task_id": "550e8400-...",
-        "linkid": "doc_001",
+        "session_id": "xxx",
         "interface_path": "document/classify",
         "status": "processing",
-        "callback_url": "https://your-system/api/callback",
         "created_at": "2026-01-01 12:00:00"
       },
       {
         "task_id": "660e8400-...",
-        "linkid": "doc_002",
+        "session_id": "yyy",
         "interface_path": "document/route",
         "status": "pending",
-        "callback_url": "https://your-system/api/callback",
         "created_at": "2026-01-01 12:04:00"
       }
     ]
@@ -156,7 +154,10 @@ curl -k -w'\n' --noproxy '*' https://localhost:20001/api/v1/tasks \
 DELETE /api/v1/tasks/<task_id>
 ```
 
-取消一个尚未开始处理（pending 状态）的任务。
+取消一个任务。支持 `pending`（排队中）和 `processing`（执行中）两种状态。
+
+- `pending`：从队列移除并置 `cancelled`，同步返回「任务已取消」。
+- `processing`：中断 SDK 执行，先置 `cancelled`，返回「任务停止中」，执行体收尾后覆盖最终信息。
 
 **响应** (200)
 
@@ -164,12 +165,11 @@ DELETE /api/v1/tasks/<task_id>
 {
   "code": 0,
   "message": "任务已取消",
-  "task_id": "550e8400-...",
-  "linkid": "doc_001"
+  "task_id": "550e8400-..."
 }
 ```
 
-**注意**：只有 `pending` 状态的任务可以取消，`processing`（正在执行）及之后状态的任务无法取消。
+**注意**：`processing` 取消时 `message` 为「任务停止中」。已结束（`completed` / `failed` / `cancelled`）的任务无法取消。
 
 **示例**
 
@@ -229,7 +229,40 @@ curl -k -w'\n' --noproxy '*' "https://localhost:20001/api/v1/task/log?taskid=550
 
 ---
 
-## 5. 任务审计日志（时间线）
+## 5. 任务状态（轻量）
+
+```
+GET /api/v1/task/status?taskid=<task_id>
+```
+
+仅返回任务当前状态，不返回日志/输出等大字段。
+
+**响应** (200)
+
+```json
+{
+  "code": 0,
+  "timestamp": "2026-01-01 12:10:00",
+  "message": "success",
+  "task_id": "550e8400-...",
+  "data": {
+    "status": "processing"
+  }
+}
+```
+
+`data.status` 取值见文末「任务状态说明」。
+
+**示例**
+
+```bash
+curl -k -w'\n' --noproxy '*' "https://localhost:20001/api/v1/task/status?taskid=550e8400-e29b-41d4-a716-446655440000" \
+  -H "Authorization: Bearer your_api_token"
+```
+
+---
+
+## 6. 任务审计日志（时间线）
 
 ```
 GET /api/v1/task/audit/<task_id>[?format=json|html]
@@ -286,7 +319,7 @@ curl -k -w'\n' --noproxy '*' "https://localhost:20001/api/v1/task/audit/550e8400
 
 ---
 
-## 6. 完整对话记录
+## 7. 完整对话记录
 
 ```
 GET /api/v1/task/trace?taskid=<task_id>[&format=json|html|md]
@@ -360,5 +393,4 @@ curl -k -w'\n' --noproxy '*' "https://localhost:20001/api/v1/task/trace?taskid=5
 | `processing` | 智能体正在执行 |
 | `completed` | 回调成功，任务完结 |
 | `failed` | 智能体执行失败 |
-| `callback_fail` | 回调重试耗尽，最终失败 |
 | `cancelled` | 用户取消 |

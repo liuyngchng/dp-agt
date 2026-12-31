@@ -227,7 +227,7 @@ async function processItem(item: WorkerItem): Promise<void> {
     }
 
     if (!result.success) {
-      const errMsg = result.errorMessage || 'Claude 处理失败';
+      const errMsg = result.errorMessage || 'Agent 处理失败';
       taskLogsStore.updateResult(task_id, {
         status: 'failed' as TaskStatus,
         session_id: result.sessionId || null,
