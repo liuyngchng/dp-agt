@@ -31,7 +31,10 @@ async function loadSysConfig() {
                 : '设置认证 token';
             document.getElementById('apiTokenRow').style.display = apiEnabled ? 'block' : 'none';
         }
-    } catch (_) {}
+    } catch (_) {
+        document.getElementById('pageTitle').textContent = 'AI 数字员工';
+        document.getElementById('sysNameHeader').textContent = 'AI 数字员工';
+    }
 }
 
 function generateAPIToken() {

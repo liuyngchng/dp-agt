@@ -6,14 +6,14 @@
     <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/static/lib/font-awesome.all.min.css">
     <link rel="stylesheet" href="/static/css/admin.css">
-    <title id="pageTitle">AI 数字员工 - 登录</title>
+    <title id="pageTitle"></title>
 </head>
 <body>
     <div class="login-wrapper">
         <div class="login-card">
             <div class="login-header">
                 <i class="fas fa-robot"></i>
-                <h1 id="sysNameHeader">AI 数字员工</h1>
+                <h1 id="sysNameHeader"></h1>
                 <p>请登录以继续</p>
             </div>
 
@@ -79,7 +79,10 @@
         const title = name;
         document.getElementById('pageTitle').textContent = title + ' - 登录';
         document.getElementById('sysNameHeader').textContent = title;
-    } catch (_) {}
+    } catch (_) {
+        document.getElementById('pageTitle').textContent = 'AI 数字员工 - 登录';
+        document.getElementById('sysNameHeader').textContent = 'AI 数字员工';
+    }
 })();
 </script>
 </body>
