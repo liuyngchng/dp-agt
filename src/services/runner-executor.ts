@@ -5,7 +5,7 @@
  * 负责滑动看门狗（hard kill SDK 进程树）与连接断开时的清理。
  */
 import { mkdir } from 'node:fs/promises';
-import { rmSync } from 'node:fs';
+import { rmSync, lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ServerResponse } from 'node:http';
 import { getLogger } from '../logger.js';
@@ -17,6 +17,24 @@ import type { RunRequest } from '../types.js';
 import type { RunAgentInput, RunAgentHooks } from './sdk-core.js';
 
 const log = getLogger();
+
+/** 递归统计目录总大小（字节）。目录不存在或无法读取时返回 0。 */
+function dirSizeSync(dir: string): number {
+  let total = 0;
+  const walk = (d: string) => {
+    let entries: string[];
+    try { entries = readdirSync(d); } catch { return; }
+    for (const name of entries) {
+      const fp = join(d, name);
+      let st;
+      try { st = lstatSync(fp); } catch { continue; }
+      if (st.isDirectory()) walk(fp);
+      else total += st.size;
+    }
+  };
+  walk(dir);
+  return total;
+}
 
 export interface RunnerActiveTask {
   taskId: string;
@@ -195,16 +213,20 @@ export async function runnerExecute(
     // tmp 内文件的 fd，若先删目录，大文件会变成「幽灵文件」继续占盘直到进程退出。
     // 只删 tmp，不碰 workDir 根下的业务产物（如 "$DP_TASK_ID"_extract），后者交给
     // runner 的 180 天按 mtime 自治清理。
+    const tmpDir = join(workDir, 'tmp');
+    const tmpBytes = dirSizeSync(tmpDir);
+    let killed = 0;
     try {
-      killTaskProcessTree(workDir);
+      killed = killTaskProcessTree(workDir);
     } catch (err) {
       log.warn({ taskId: task_id, sessionId: session_id, error: String(err) }, 'runner_cleanup_kill_tree_error');
     }
     try {
-      rmSync(join(workDir, 'tmp'), { recursive: true, force: true });
+      rmSync(tmpDir, { recursive: true, force: true });
     } catch (err) {
       log.warn({ taskId: task_id, sessionId: session_id, error: String(err) }, 'runner_cleanup_tmp_error');
     }
+    log.info({ taskId: task_id, sessionId: session_id, tmpBytes, killedProcesses: killed }, 'runner_cleanup_tmp_done');
 
     // result 帧即为结束信号（控制面在收到 result 后释放 assigned 计数）。
     // 不需要额外的 end 帧——NDJSON 流结束时连接自然关闭。
