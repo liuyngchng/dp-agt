@@ -5,6 +5,7 @@
  * 负责滑动看门狗（hard kill SDK 进程树）与连接断开时的清理。
  */
 import { mkdir } from 'node:fs/promises';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ServerResponse } from 'node:http';
 import { getLogger } from '../logger.js';
@@ -187,6 +188,24 @@ export async function runnerExecute(
       }) + '\n');
     } catch { /* 连接已死，忽略 */ }
   } finally {
+    // ── 任务彻底结束（正常/异常/abort/cancel/超时/watchdog 强杀都汇聚到这里）后，
+    //    清理本任务隔离的临时目录 workDir/tmp。此时 runAgentCore 的 for-await 已结束，
+    //    SDK 不会再向 tmp 写入，删除是安全的。 ──
+    // 顺序必须「先杀残留进程树、再删目录」：Bash & 后台进程、子 agent 可能仍持有
+    // tmp 内文件的 fd，若先删目录，大文件会变成「幽灵文件」继续占盘直到进程退出。
+    // 只删 tmp，不碰 workDir 根下的业务产物（如 "$DP_TASK_ID"_extract），后者交给
+    // runner 的 180 天按 mtime 自治清理。
+    try {
+      killTaskProcessTree(workDir);
+    } catch (err) {
+      log.warn({ taskId: task_id, sessionId: session_id, error: String(err) }, 'runner_cleanup_kill_tree_error');
+    }
+    try {
+      rmSync(join(workDir, 'tmp'), { recursive: true, force: true });
+    } catch (err) {
+      log.warn({ taskId: task_id, sessionId: session_id, error: String(err) }, 'runner_cleanup_tmp_error');
+    }
+
     // result 帧即为结束信号（控制面在收到 result 后释放 assigned 计数）。
     // 不需要额外的 end 帧——NDJSON 流结束时连接自然关闭。
     active.delete(task_id);
