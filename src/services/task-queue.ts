@@ -329,6 +329,12 @@ async function processItem(item: WorkerItem): Promise<void> {
   } finally {
     if (timeoutTimer) clearTimeout(timeoutTimer);
     if (wallClockTimer) clearTimeout(wallClockTimer);
+    // 任务收尾（成功/失败/取消/超时/异常）统一向会话总线广播 end，
+    // 让「过程跟踪」的 SSE 订阅方（后台弹窗 / 对外 trace stream 接口）可靠关流，
+    // 而不是等连接超时或客户端主动断开。
+    if (item.sessionId) {
+      publish(item.sessionId, { type: 'end', session_id: item.sessionId, status: taskLogsStore.get(task_id)?.status ?? 'completed' });
+    }
   }
 }
 

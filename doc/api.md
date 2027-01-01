@@ -385,6 +385,70 @@ curl -k -w'\n' --noproxy '*' "https://localhost:20001/api/v1/task/trace?taskid=5
 
 ---
 
+## 8. 实时对话记录流（SSE）
+
+```
+GET /api/v1/task/trace/stream?taskid=<task_id>
+```
+
+以 Server-Sent Events（SSE）长连接实时推送任务执行过程中的对话记录。与后台「过程跟踪」弹窗使用同一数据源，可在任务**处理中**边执行边看到逐步输出，任务**已结束**时同样可用（直接推完整快照后关流）。
+
+> 与第 7 节「完整对话记录」的区别：第 7 节读的是任务结束后的落库快照，处理中查不到；本接口处理中即可实时返回。
+
+**请求方式**：GET 长连接，鉴权与其它接口一致（`Authorization: Bearer <token>` 或 `X-Api-Key: <token>`）。
+
+**SSE 事件序列**
+
+连接建立后，服务端按以下顺序推送事件，每个事件为一行 `data: <JSON>`：
+
+1. 先推一条快照（`type=snapshot`），含当前已产生的全部消息；
+2. 任务处理中，逐条推送增量消息（`type` 与第 7 节 `messages` 元素一致，如 `user` / `assistant`）；
+3. 任务结束时推 `type=end`，随后关闭连接。
+
+**事件类型**
+
+| type | 说明 |
+|------|------|
+| `snapshot` | 全量快照，`messages` 为当前已产生的消息数组，`session_id` 为会话 ID |
+| `user` | 用户消息（含任务请求、工具返回等） |
+| `assistant` | 助手消息（含文本、工具调用、思考等） |
+| `end` | 任务结束，`status` 为最终状态，`session_id` 为会话 ID |
+| `error` | 读取快照失败等错误（不常见，`message` 为错误信息） |
+
+**示例**
+
+```bash
+curl -kN --noproxy '*' "https://localhost:20001/api/v1/task/trace/stream?taskid=550e8400-e29b-41d4-a716-446655440000" \
+  -H "Authorization: Bearer your_api_token"
+```
+
+输出示例（处理中的任务）：
+
+```
+data: {"type":"snapshot","session_id":"xxx","messages":[...]}
+
+data: {"type":"assistant","session_id":"xxx","message":{"timestamp":"...","content":[...]}}
+
+data: {"type":"end","session_id":"xxx","status":"completed"}
+```
+
+**对方后端对接要点**
+
+- SSE 为长连接，客户端需按流式读取（如 Python `requests.get(..., stream=True)` 逐行读 `data:` 行）。
+- 自签证书场景下，对方**服务端**需配置信任证书（如 `verify=False` 或导入 CA），与浏览器 iframe 无关。
+- 任务还在排队（`pending`）时 `session_id` 尚未生成，接口会先返回空快照，待会话建立后补发快照与增量。
+- 连接断开后如需继续，可重新请求本接口，重新拿到快照 + 后续增量。
+- `end` 事件的 `status` 取值见文末「任务状态说明」。
+
+**可靠性与限流（重要）**
+
+- 本接口为**尽力而为**的实时流：任务处理中，当服务端发送缓冲满（背压）时，会丢弃部分非终态消息以保护服务端稳定，**不保证不漏消息**。`snapshot` 与 `end` 不会丢弃。
+- 同一会话（`session_id`）最多 **4 个**同时订阅者，超出返回 `error` 事件并关闭连接。
+- **任务已完成时**：本接口退化为「读会话 transcript 推 `snapshot` + `end`」，仍为完整记录，但**读的是会话磁盘文件，依赖 workdir 未被回收**；建议任务结束后直接改用第 7 节「完整对话记录」，它读 `task_logs` 落库快照，生命周期更长、返回格式可选（`json` / `html` / `md`），且不依赖 workdir。
+- 两个接口数据源不同：第 7 节读 `sdk_traces` 落库表，本接口读会话 transcript。内容高度重叠但非同一份数据，极端清理时序下可能一边有、一边没有。
+
+---
+
 ## 任务状态说明
 
 | 状态 | 说明 |

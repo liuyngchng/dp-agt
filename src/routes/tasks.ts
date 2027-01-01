@@ -1,15 +1,71 @@
 import { Router, Request, Response } from 'express';
-import { taskLogsStore, sdkTracesStore } from '../store.js';
+import { join } from 'node:path';
+import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
+import { taskLogsStore, sdkTracesStore, sessionsStore } from '../store.js';
 import { cancelTask } from '../services/task-queue.js';
+import { getRunnerById, getRunnerHttpConfig } from '../services/dispatcher.js';
+import { proxyGet } from '../services/runner-client.js';
+import { subscribe, unsubscribe, sendSSE } from '../services/sse-bus.js';
+import { sanitizeDirName } from '../services/sdk-core.js';
 import { getLogger } from '../logger.js';
 import { nowReadable } from '../time.js';
 import { buildTimelineEvents } from '../services/timeline.js';
 import type { TimelineEvent } from '../services/timeline.js';
-import type { TaskLog } from '../types.js';
+import type { TaskLog, Session } from '../types.js';
+import type { Config } from '../config.js';
 
 const log = getLogger();
 
-export function createTasksRouter(): Router {
+// ============================================================
+// 会话消息读取（与 admin.ts 的会话记录路由同源：本机 SDK transcript / 远端 runner 代理）
+// ============================================================
+
+/** 会话工作目录根路径 */
+function sessionWorkDir(cfg: Config, sessionId: string): string {
+  return join(cfg.sys.runtime_dir, 'tasks', sanitizeDirName(sessionId));
+}
+
+/** 若该 session 归属某个在线远端 runner，返回其 addr；否则返回 null（本机处理） */
+function resolveSessionRunnerAddr(session: Session | undefined): string | null {
+  if (!session?.runner_id) return null;
+  const runner = getRunnerById(session.runner_id);
+  if (!runner || runner.status !== 'up') return null;
+  return runner.addr;
+}
+
+/** 读取某个 session 的会话消息（本机或远端 runner 代理） */
+async function readSessionMessages(cfg: Config, sessionId: string): Promise<unknown[]> {
+  const session = sessionsStore.get(sessionId);
+  const runnerAddr = resolveSessionRunnerAddr(session);
+  if (runnerAddr) {
+    try {
+      const httpCfg = getRunnerHttpConfig();
+      const r = await proxyGet(runnerAddr, `/session/${encodeURIComponent(sessionId)}/messages?session_id=${encodeURIComponent(sessionId)}`, httpCfg);
+      const data = (r.body as Record<string, unknown>)?.data as Record<string, unknown> | undefined;
+      return Array.isArray(data?.messages) ? (data.messages as unknown[]) : [];
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      log.warn({ sessionId, runnerAddr, error: msg }, 'api_trace_stream_proxy_messages_error');
+      return [];
+    }
+  }
+  const workDir = sessionWorkDir(cfg, sessionId);
+  try {
+    return await getSessionMessages(sessionId, { dir: workDir, includeSystemMessages: false });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    log.warn({ sessionId, error: msg }, 'api_trace_stream_messages_error');
+    return [];
+  }
+}
+
+/** 读取任务当前可获得的全部会话消息（进行中=部分历史；已结束=完整历史；无 session_id 时回退 sdk_traces） */
+async function readTaskMessages(cfg: Config, task: TaskLog): Promise<unknown[]> {
+  if (task.session_id) return readSessionMessages(cfg, task.session_id);
+  return parseTraceMessages(sdkTracesStore.getTraceByTaskId(task.task_id));
+}
+
+export function createTasksRouter(cfg: Config): Router {
   const router = Router();
 
   // GET /api/v1/tasks — 查询进行中任务
@@ -191,6 +247,113 @@ export function createTasksRouter(): Router {
         finished_at: task.finished_at,
         timeline: events,
       },
+    });
+  });
+
+  // GET /api/v1/task/trace/stream?taskid=xxx — 实时 SSE 会话记录流（处理中/已结束均可用）
+  router.get('/api/v1/task/trace/stream', async (req: Request, res: Response) => {
+    const taskId = typeof req.query.taskid === 'string' ? req.query.taskid : '';
+    const fromIp = req.ip || '';
+    if (!taskId) {
+      log.warn({ from_ip: fromIp }, 'api_task_trace_stream_missing_taskid');
+      res.status(400).json({ code: 1001, message: '缺少 taskid 参数', task_id: '' });
+      return;
+    }
+
+    const task = taskLogsStore.get(taskId);
+    if (!task) {
+      log.warn({ from_ip: fromIp, task_id: taskId }, 'api_task_trace_stream_not_found');
+      res.status(404).json({ code: 1001, message: '任务不存在', task_id: '' });
+      return;
+    }
+
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+
+    const sessionId = task.session_id || '';
+    const active = task.status === 'pending' || task.status === 'processing';
+
+    // 1) 先推快照：已产生的全部消息（进行中=部分历史；无 session_id 回退 sdk_traces，通常为空）
+    try {
+      const messages = await readTaskMessages(cfg, task);
+      sendSSE(res, { type: 'snapshot', session_id: sessionId, messages });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      log.warn({ from_ip: fromIp, task_id: taskId, error: msg }, 'api_trace_stream_snapshot_error');
+      sendSSE(res, { type: 'snapshot', session_id: sessionId, messages: [] });
+    }
+
+    // 2) 任务已结束：推 end 并关流
+    if (!active) {
+      sendSSE(res, { type: 'end', session_id: sessionId, status: task.status });
+      res.end();
+      return;
+    }
+
+    // 3) 处理中：订阅 sse-bus，转发增量消息，收到 end 或任务结束后关流
+    let ended = false;
+    const finish = () => {
+      if (ended) return;
+      ended = true;
+      unsubscribe(sessionId, onMessage);
+      sendSSE(res, { type: 'end', session_id: sessionId, status: taskLogsStore.get(taskId)?.status ?? task.status });
+      res.end();
+    };
+
+    const onMessage = (msg: unknown) => {
+      const m = msg as Record<string, unknown>;
+      sendSSE(res, msg);
+      if (m.type === 'end') finish();
+    };
+
+    if (sessionId) {
+      if (!subscribe(sessionId, onMessage)) {
+        sendSSE(res, { type: 'error', message: '会话订阅数已达上限，请稍后重试' });
+        finish();
+        return;
+      }
+    }
+
+    // 处理中但尚未拿到 session_id（排队阶段）：轮询 task_logs，等 session_id 写入后订阅。
+    // 无 session_id 时总线没有可订阅的 key，此时静默等快照重连也可；这里主动补订阅。
+    let waitTimer: ReturnType<typeof setInterval> | undefined;
+    if (!sessionId) {
+      waitTimer = setInterval(async () => {
+        if (ended) { if (waitTimer) clearInterval(waitTimer); return; }
+        const fresh = taskLogsStore.get(taskId);
+        const sid = fresh?.session_id || '';
+        if (sid) {
+          if (waitTimer) clearInterval(waitTimer);
+          // 补发一次快照（拿到 session_id 后按增量 transcript 读取，避免遗漏等待期消息）
+          try {
+            const messages = await readTaskMessages(cfg, fresh!);
+            sendSSE(res, { type: 'snapshot', session_id: sid, messages });
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            log.warn({ from_ip: fromIp, task_id: taskId, error: msg }, 'api_trace_stream_snapshot_retry_error');
+            sendSSE(res, { type: 'snapshot', session_id: sid, messages: [] });
+          }
+          if (!subscribe(sid, onMessage)) {
+            sendSSE(res, { type: 'error', message: '会话订阅数已达上限，请稍后重试' });
+            finish();
+            return;
+          }
+        } else if (!fresh || (fresh.status !== 'pending' && fresh.status !== 'processing')) {
+          // 任务已结束但始终无 session_id，直接收尾
+          if (waitTimer) clearInterval(waitTimer);
+          finish();
+        }
+      }, 500);
+    }
+
+    req.on('close', () => {
+      ended = true;
+      if (sessionId) unsubscribe(sessionId, onMessage);
+      if (waitTimer) clearInterval(waitTimer);
     });
   });
 

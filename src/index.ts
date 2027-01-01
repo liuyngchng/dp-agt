@@ -174,7 +174,7 @@ app.use(createProcessRouter(cfg));
 app.use('/api/store', createAgentStoreRouter(cfg));
 
 // 任务管理 API（外部系统调用）
-app.use(createTasksRouter());
+app.use(createTasksRouter(cfg));
 
 // JSON 解析失败等中间件错误 → 先记录原始请求，再返回 400
 app.use((err: any, req: any, res: any, _next: any) => {

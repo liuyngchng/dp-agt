@@ -728,7 +728,11 @@ export function createAdminRouter(cfg: Config): Router {
       }
     };
 
-    subscribe(session_id, onMessage);
+    if (!subscribe(session_id, onMessage)) {
+      sendSSE(res, { type: 'error', message: '会话订阅数已达上限，请稍后重试' });
+      res.end();
+      return;
+    }
 
     // 连接断开时清理
     req.on('close', () => {
