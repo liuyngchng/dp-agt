@@ -615,7 +615,59 @@ function toggleRowDetail(rid) {
 
 function pagerHtml(page, totalPages, fnName, mode) {
     const modeArg = (mode === undefined) ? '' : (mode + ',');
+    const jumpArg = (mode === undefined) ? 'undefined' : mode;
+    const disabled = totalPages <= 1;
     return '<span style="color:#888;font-size:0.85rem;">第 ' + page + ' / ' + totalPages + ' 页</span>' +
         '<button class="cfg-btn-sm" onclick="' + fnName + '(' + modeArg + (page - 1) + ')"' + (page <= 1 ? ' disabled' : '') + '><i class="fas fa-chevron-left"></i> 上一页</button>' +
-        '<button class="cfg-btn-sm" onclick="' + fnName + '(' + modeArg + (page + 1) + ')"' + (page >= totalPages ? ' disabled' : '') + '>下一页 <i class="fas fa-chevron-right"></i></button>';
+        '<button class="cfg-btn-sm" onclick="' + fnName + '(' + modeArg + (page + 1) + ')"' + (page >= totalPages ? ' disabled' : '') + '>下一页 <i class="fas fa-chevron-right"></i></button>' +
+        '<span class="pager-jump">跳至 <input type="number" min="1" max="' + totalPages + '" value="' + page + '" id="jump_' + fnName + '"' + (disabled ? ' disabled' : '') + ' onkeydown="if(event.key===\'Enter\'){event.preventDefault();gotoPage(\'' + fnName + '\',' + jumpArg + ');}"> / ' + totalPages + ' 页' +
+        ' <button class="cfg-btn-sm" onclick="gotoPage(\'' + fnName + '\',' + jumpArg + ')"' + (disabled ? ' disabled' : '') + '>跳转</button></span>';
+}
+
+// 跳页：读取对应输入框，钳制到 [1, totalPages]，再调用列表加载函数。
+// fnName 为全局列表函数名（如 loadTasks / loadSessions / loadAudit / loadAgentStore），
+// mode 仅 loadAudit 需要（0=最近, 1=搜索），其余传 undefined。
+function gotoPage(fnName, mode) {
+    const inp = document.getElementById('jump_' + fnName);
+    const fn = window[fnName];
+    if (!inp || typeof fn !== 'function') return;
+    const max = parseInt(inp.max, 10) || 1;
+    let p = parseInt(inp.value, 10);
+    if (isNaN(p)) p = 1;
+    p = Math.min(Math.max(p, 1), max);
+    if (mode === undefined) fn(p);
+    else fn(mode, p);
+}
+
+// ==============================
+// 时间范围筛选（复用导出 CSV 的 flatpickr 交互）
+// ==============================
+
+// 给一组 id 初始化「日历 + 时间 + 确定」选择器，格式 YYYY-MM-DD HH:mm:ss，可手动输入。
+// 若页面尚未加载 flatpickr 则跳过（admin.html 已在 core.js 之前引入）。
+function initFilterDatepickers(ids) {
+    if (!window.flatpickr) return;
+    const opts = {
+        locale: 'zh',
+        enableTime: true,
+        enableSeconds: true,
+        time_24hr: true,
+        dateFormat: 'Y-m-d H:i:S',
+        allowInput: true,
+        plugins: [new window.confirmDatePlugin({ confirmText: '确定 ' })],
+    };
+    ids.forEach(function(id) {
+        const el = document.getElementById(id);
+        if (el && !el._flatpickr) window.flatpickr(el, opts);
+    });
+}
+
+// 读取开始/结束输入框（成对，允许为空表示不筛选），返回 query 参数追加字符串。
+// 若只填一边返回 null，调用方据此 toast 提示。
+function buildRangeQuery(startId, endId) {
+    const startRaw = document.getElementById(startId).value.trim();
+    const endRaw = document.getElementById(endId).value.trim();
+    if (!startRaw && !endRaw) return '';
+    if (!startRaw || !endRaw) return null;
+    return '&start=' + encodeURIComponent(startRaw) + '&end=' + encodeURIComponent(endRaw);
 }

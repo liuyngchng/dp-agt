@@ -296,13 +296,14 @@
             <div class="cfg-section" id="section-tasks">
                 <h2><i class="fas fa-list-alt"></i> 过程跟踪</h2>
                 <div style="display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap;align-items:flex-end;">
-                    <div class="form-g" style="margin-bottom:0;flex:1;min-width:220px;max-width:610px;display:flex;align-items:center;gap:8px;">
-                        <input type="text" id="tasksTaskId" placeholder="输入 Task ID" style="flex:1;">
+                    <div class="form-g query-taskid" style="margin-bottom:0;">
+                        <label>Task ID</label>
+                        <input type="text" id="tasksTaskId" placeholder="输入 Task ID" style="width:100%;">
                     </div>
-                    <button id="tasksQueryBtn" class="cfg-btn cfg-btn-save" onclick="loadTasks(1)" style="flex-shrink:0;">
+                    <button id="tasksQueryBtn" class="cfg-btn cfg-btn-save query-btn" onclick="loadTasks(1)" style="flex-shrink:0;">
                         <i class="fas fa-search"></i> 查询
                     </button>
-                    <button id="tasksResetBtn" class="cfg-btn cfg-btn-reset" onclick="resetTaskFilter()" style="flex-shrink:0;">
+                    <button id="tasksResetBtn" class="cfg-btn cfg-btn-reset query-btn" onclick="resetTaskFilter()" style="flex-shrink:0;">
                         <i class="fas fa-redo"></i> 重置
                     </button>
                 </div>
@@ -399,8 +400,23 @@
                     <h2><i class="fas fa-search"></i> 结果审查</h2>
                     
                     <div style="display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap;align-items:flex-end;">
-                        <div class="form-g" style="margin-bottom:0;flex:1;min-width:220px;max-width:610px;display:flex;align-items:center;gap:8px;">
-                            <input type="text" id="auditTaskId" placeholder="输入 Task ID" style="flex:1;">
+                        <div class="form-g query-taskid" style="margin-bottom:0;">
+                            <label>Task ID</label>
+                            <input type="text" id="auditTaskId" placeholder="输入 Task ID" style="width:100%;">
+                        </div>
+                        <div class="form-g filter-time" style="margin-bottom:0;">
+                            <label>开始时间</label>
+                            <input type="text" id="auditStart" placeholder="YYYY-MM-DD HH:mm:ss">
+                        </div>
+                        <div class="form-g filter-time" style="margin-bottom:0;">
+                            <label>结束时间</label>
+                            <input type="text" id="auditEnd" placeholder="YYYY-MM-DD HH:mm:ss">
+                        </div>
+                        <div style="flex-basis:100%;height:0;"></div>
+                        <div class="audit-quick" style="margin-bottom:0;display:flex;gap:6px;align-items:flex-end;">
+                            <button type="button" class="cfg-btn-sm audit-quick-btn" onclick="auditQuickRange('today')">今天</button>
+                            <button type="button" class="cfg-btn-sm audit-quick-btn" onclick="auditQuickRange('24h')">最近 24h</button>
+                            <button type="button" class="cfg-btn-sm audit-quick-btn" onclick="auditQuickRange('7d')">最近 7 天</button>
                         </div>
                         <div class="form-g" id="auditTitleG" style="margin-bottom:0;flex:1;min-width:220px;max-width:610px;display:none;">
                             <label>标题</label>
@@ -410,10 +426,10 @@
                             <label>会话分组</label>
                             <input type="text" id="auditSessionKey" placeholder="输入会话分组值（精确匹配）" style="width:100%;">
                         </div>
-                        <button id="auditQueryBtn" class="cfg-btn cfg-btn-save" onclick="loadAudit(1)" style="flex-shrink:0;">
+                        <button id="auditQueryBtn" class="cfg-btn cfg-btn-save query-btn" onclick="loadAudit(1)" style="flex-shrink:0;">
                             <i class="fas fa-search"></i> 查询
                         </button>
-                        <button id="auditResetBtn" class="cfg-btn cfg-btn-reset" onclick="loadAudit(0)" style="flex-shrink:0;">
+                        <button id="auditResetBtn" class="cfg-btn cfg-btn-reset query-btn" onclick="resetAuditFilter()" style="flex-shrink:0;">
                             <i class="fas fa-redo"></i> 重置
                         </button>
                     </div>
@@ -431,16 +447,17 @@
                 <div class="cfg-section" id="section-sessions">
                     <h2><i class="fas fa-comments"></i> 会话管理</h2>
                     <div style="display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap;align-items:flex-end;">
-                        <div class="form-g" style="margin-bottom:0;flex:1;min-width:220px;max-width:610px;display:flex;align-items:center;gap:8px;">
-                            <input type="text" id="sessionsTaskId" placeholder="输入 Task ID" style="flex:1;">
+                        <div class="form-g query-taskid" style="margin-bottom:0;">
+                            <label>Task ID</label>
+                            <input type="text" id="sessionsTaskId" placeholder="输入 Task ID" style="width:100%;">
                         </div>
-                        <button id="sessionsQueryBtn" class="cfg-btn cfg-btn-save" onclick="loadSessions(1)" style="flex-shrink:0;">
+                        <button id="sessionsQueryBtn" class="cfg-btn cfg-btn-save query-btn" onclick="loadSessions(1)" style="flex-shrink:0;">
                             <i class="fas fa-search"></i> 查询
                         </button>
-                        <button id="sessionsResetBtn" class="cfg-btn cfg-btn-reset" onclick="resetSessionFilter()" style="flex-shrink:0;">
+                        <button id="sessionsResetBtn" class="cfg-btn cfg-btn-reset query-btn" onclick="resetSessionFilter()" style="flex-shrink:0;">
                             <i class="fas fa-redo"></i> 重置
                         </button>
-                        <button type="button" class="cfg-btn cfg-btn-save" onclick="newChat()" style="flex-shrink:0;"><i class="fas fa-plus"></i> 新建</button>
+                        <button type="button" class="cfg-btn cfg-btn-save query-btn" onclick="newChat()" style="flex-shrink:0;"><i class="fas fa-plus"></i> 新建</button>
                     </div>
                     <div class="table-scroll" id="sessionsTableWrap">
                         <table class="result-table">

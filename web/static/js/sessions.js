@@ -22,6 +22,7 @@ async function loadSessions(page = 1) {
         if (taskId) params.set('task_id', taskId);
         const r = await fetch(API + '/sessions?' + params.toString());
         const j = await r.json();
+        if (j.code !== 0) { toast(j.message || '查询失败', 'error'); return; }
         const data = j.data || {};
         const list = Array.isArray(data.items) ? data.items : [];
         _sessionsTotal = data.total || 0;

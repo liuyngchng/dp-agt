@@ -17,6 +17,7 @@ async function loadTasks(page = 1) {
         if (taskId) params.set('task_id', taskId);
         const res = await fetch(API + '/tasks?' + params.toString());
         const json = await res.json();
+        if (json.code !== 0) { toast(json.message || '查询失败', 'error'); return; }
         const data = json.data || {};
         const list = Array.isArray(data.items) ? data.items : [];
         _tasksTotal = data.total || 0;

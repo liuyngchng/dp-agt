@@ -17,7 +17,7 @@ import { cancelTask, cancelBySessionKeyInQueue, getRunningCount, getPendingCount
 import { getRunnerByName, getRunnerById, getRunnerHttpConfig, getRunnersOverview, markDispatched, markFinished, selectRunner } from '../services/dispatcher.js';
 import { proxyGet, proxyDelete, streamRun, cancelRunnerTask } from '../services/runner-client.js';
 import { getLogger } from '../logger.js';
-import { nowReadable, fmtLocalTs } from '../time.js';
+import { nowReadable, fmtLocalTs, parseLocalTs } from '../time.js';
 import { getCurrentUser, adminOnlyMiddleware, validatePasswordStrength } from './auth.js';
 import { clientIp } from './login-guard.js';
 import { submitTask } from './process.js';
@@ -40,6 +40,31 @@ import type { Config } from '../config.js';
 import type { Session, TaskLog } from '../types.js';
 
 const log = getLogger();
+
+/**
+ * 解析列表查询的时间范围（start/end 必须成对出现）。
+ * 成功返回 { ok: true, startTs, endTs }（都为空时 startTs/endTs 为 null，表示不过滤）；
+ * 失败返回 { ok: false, message }。
+ * 区间语义：created_ts ∈ [startTs, endTs)，与导出 CSV 一致。
+ */
+function parseQueryRange(startRaw: unknown, endRaw: unknown):
+  { ok: true; startTs: number | null; endTs: number | null } | { ok: false; message: string } {
+  const hasStart = typeof startRaw === 'string' && startRaw.trim() !== '';
+  const hasEnd = typeof endRaw === 'string' && endRaw.trim() !== '';
+  if (!hasStart && !hasEnd) return { ok: true, startTs: null, endTs: null };
+  if (!hasStart || !hasEnd) {
+    return { ok: false, message: '开始时间和结束时间需同时填写' };
+  }
+  const startTs = parseLocalTs(startRaw as string);
+  const endTs = parseLocalTs(endRaw as string);
+  if (Number.isNaN(startTs) || Number.isNaN(endTs)) {
+    return { ok: false, message: '时间格式不正确，请使用 YYYY-MM-DD HH:mm:ss' };
+  }
+  if (startTs >= endTs) {
+    return { ok: false, message: '开始时间必须早于结束时间' };
+  }
+  return { ok: true, startTs, endTs };
+}
 
 /** 会话工作目录根路径（与下方各 session 路由保持一致） */
 function sessionWorkDir(cfg: Config, sessionId: string): string {
@@ -1525,6 +1550,12 @@ export function createAdminRouter(cfg: Config): Router {
     const displayField = configStore.get('sys.display_field') ?? cfg.sys.display_field ?? '';
     const sessionKeyField = configStore.get('sys.session_key') ?? cfg.sys.session_key ?? '';
 
+    const range = parseQueryRange(req.query.start, req.query.end);
+    if (!range.ok) {
+      res.status(400).json({ code: 1001, message: range.message });
+      return;
+    }
+
     let items: TaskLog[] = [];
     let total = 0;
     if (taskId) {
@@ -1550,6 +1581,10 @@ export function createAdminRouter(cfg: Config): Router {
         return;
       }
       const paged = taskLogsStore.listBySessionKeyPaged(sessionKeyQ, (page - 1) * pageSize, pageSize);
+      items = paged.items;
+      total = paged.total;
+    } else if (range.startTs !== null && range.endTs !== null) {
+      const paged = taskLogsStore.listPagedByCreatedRange(range.startTs, range.endTs, (page - 1) * pageSize, pageSize);
       items = paged.items;
       total = paged.total;
     } else {

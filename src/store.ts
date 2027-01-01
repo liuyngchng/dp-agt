@@ -666,6 +666,18 @@ export const taskLogsStore = {
     ).all(sessionKey, limit, offset) as TaskLog[];
     return { items, total };
   },
+  // ── 列表查询用：按 created_ts 半开区间 [startTs, endTs) 分页（轻量列，倒序） ──
+  listPagedByCreatedRange(startTs: number, endTs: number, offset: number, limit: number): { items: TaskLog[]; total: number } {
+    const total = (db.prepare(
+      `SELECT COUNT(*) AS c FROM task_logs WHERE created_ts >= ? AND created_ts < ?`
+    ).get(startTs, endTs) as { c: number }).c;
+    const items = db.prepare(
+      `SELECT ${TASK_LOG_LIGHT_COLS} FROM task_logs
+       WHERE created_ts >= ? AND created_ts < ?
+       ORDER BY created_ts DESC LIMIT ? OFFSET ?`
+    ).all(startTs, endTs, limit, offset) as TaskLog[];
+    return { items, total };
+  },
   // ── 导出用：按 created_ts 半开区间 [startTs, endTs) 计数 / keyset 分页 ──
   countByCreatedRange(startTs: number, endTs: number): number {
     const row = db.prepare(

@@ -419,6 +419,45 @@ header p {
 }
 .cfg-btn-sm:hover { background: #f0f2f5; }
 
+/* 分页跳页控件 */
+.pager-jump {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.85rem;
+    color: #888;
+    margin-left: 4px;
+}
+.pager-jump input[type="number"] {
+    width: 48px;
+    padding: 4px 6px;
+    font-size: 0.8rem;
+    border: 1px solid #d0d5dd;
+    border-radius: 6px;
+    text-align: center;
+    color: #333;
+}
+.pager-jump input[type="number"]:focus {
+    outline: none;
+    border-color: #4b6cb7;
+    box-shadow: 0 0 0 2px rgba(75, 108, 183, 0.15);
+}
+/* 隐藏 number 输入框的上下箭头，保持紧凑 */
+.pager-jump input[type="number"]::-webkit-outer-spin-button,
+.pager-jump input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+.pager-jump input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+.pager-jump input[type="number"]:disabled {
+    background: #f0f2f5;
+    color: #aaa;
+    cursor: not-allowed;
+}
+
 .del-btn { color: #e53e3e; border-color: #e53e3e; }
 .del-btn:hover { background: #fff5f5; }
 
@@ -492,6 +531,30 @@ header p {
     line-height: 1.4;
     transition: border-color 0.2s;
     font-family: inherit;
+}
+
+/* 列表查询栏的时间范围输入框（复用导出 CSV 的 flatpickr 交互） */
+.filter-time input[type="text"] {
+    width: 172px; /* 按 YYYY-MM-DD HH:mm:ss（19 字符）收窄 */
+    padding: 10px 12px;
+}
+
+/* 查询栏 Task ID 输入框：占据剩余空间，比默认更宽以容纳 UUID */
+.query-taskid {
+    flex: 1 1 auto;
+    min-width: 240px;
+    max-width: 420px;
+}
+
+/* 查询栏按钮：紧凑内边距 */
+.query-btn {
+    padding: 10px 16px;
+}
+
+/* 结果审查页快捷时间按钮：高度与输入框一致（输入框 padding 10px + 2px 边框） */
+.audit-quick-btn {
+    padding-top: 10px;
+    padding-bottom: 10px;
 }
 
 /* 覆盖浏览器自动填充（autofill）时的黄色背景，保持白色输入框 */
@@ -1406,10 +1469,8 @@ th.col-seq { text-align: center; }
 }
 .audit-info-title {
     display: inline-block;
-    max-width: 520px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    word-break: break-all;
     vertical-align: middle;
 }
 .audit-timeline {

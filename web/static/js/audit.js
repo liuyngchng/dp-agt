@@ -16,22 +16,68 @@ let _auditMode = 0;  // 0=最近, 1=搜索
 let _auditDisplayField = '';
 let _auditSessionKeyField = '';
 
+// 结果审查页专用：时间范围查询。开始时间默认「今天 00:00:00」，结束时间默认当前。
+// 区间语义 [start, end)，与后端一致。
+function initAuditDefaultRange() {
+    const startEl = document.getElementById('auditStart');
+    const endEl = document.getElementById('auditEnd');
+    if (!startEl || !endEl) return;
+    if (startEl.value === '' && endEl.value === '') {
+        startEl.value = todayStartStr();
+        endEl.value = nowStr();
+    }
+}
+
+// 今天 00:00:00（YYYY-MM-DD HH:mm:ss）
+function todayStartStr() {
+    return fmtTs(new Date()).substring(0, 10) + ' 00:00:00';
+}
+
+// 当前时间（YYYY-MM-DD HH:mm:ss）
+function nowStr() {
+    return fmtTs(new Date());
+}
+
+// 快捷时间范围：今天 / 最近 24h / 最近 7 天
+function auditQuickRange(kind) {
+    const startEl = document.getElementById('auditStart');
+    const endEl = document.getElementById('auditEnd');
+    if (!startEl || !endEl) return;
+    const end = new Date();
+    let start = new Date();
+    if (kind === 'today') {
+        start = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 0, 0, 0, 0);
+    } else if (kind === '24h') {
+        start = new Date(end.getTime() - 24 * 3600 * 1000);
+    } else if (kind === '7d') {
+        start = new Date(end.getTime() - 7 * 24 * 3600 * 1000);
+    }
+    startEl.value = fmtTs(start);
+    endEl.value = fmtTs(end);
+    loadAudit(1);
+}
+
 async function loadAudit(mode, page = 1) {
     _auditMode = mode;
-    let url = API + '/audit?page=' + page + '&page_size=' + AUDIT_PAGE_SIZE;
+    const params = new URLSearchParams();
+    params.set('page', page);
+    params.set('page_size', AUDIT_PAGE_SIZE);
+    let rangeQ = '';
+
     if (mode === 1) {
+        initAuditDefaultRange();
         const taskId = document.getElementById('auditTaskId').value.trim();
         const titleQ = (document.getElementById('auditTitle')?.value || '').trim();
         const sessionKeyQ = (document.getElementById('auditSessionKey')?.value || '').trim();
-        const params = new URLSearchParams();
+        rangeQ = buildRangeQuery('auditStart', 'auditEnd');
+        if (rangeQ === null) { toast('开始时间和结束时间需同时填写', 'error'); return; }
         if (taskId) params.set('task_id', taskId);
         else if (titleQ) params.set('title', titleQ);
         else if (sessionKeyQ) params.set('session_key', sessionKeyQ);
-        else { toast('请输入 Task ID、标题或会话分组', 'error'); return; }
-        params.set('page', page);
-        params.set('page_size', AUDIT_PAGE_SIZE);
-        url = API + '/audit?' + params.toString();
+        else if (!rangeQ) { toast('请输入 Task ID、标题、会话分组或时间范围', 'error'); return; }
     }
+
+    const url = API + '/audit?' + params.toString() + rangeQ;
 
     setTableLoading('auditTableWrap', true);
     try {
@@ -50,6 +96,17 @@ async function loadAudit(mode, page = 1) {
     finally {
         setTableLoading('auditTableWrap', false);
     }
+}
+
+function resetAuditFilter() {
+    document.getElementById('auditTaskId').value = '';
+    document.getElementById('auditStart').value = '';
+    document.getElementById('auditEnd').value = '';
+    const titleInput = document.getElementById('auditTitle');
+    if (titleInput) titleInput.value = '';
+    const skInput = document.getElementById('auditSessionKey');
+    if (skInput) skInput.value = '';
+    loadAudit(0);
 }
 
 // 仅当配置了「任务展示字段（标题）/ 会话分组字段」时展示对应查询输入框
