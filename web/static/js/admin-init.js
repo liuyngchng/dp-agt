@@ -111,7 +111,7 @@ bindFileLabel('tarFileInput', 'tarFileName');
 bindFileLabel('csvFileInput', 'csvFileName');
 bindFileLabel('memoryFileInput', 'memoryFileName');
 
-// 结果审查页的时间范围筛选选择器（复用导出 CSV 的 flatpickr 交互）
+// 结果审查页的时间范围筛选选择器（复用导出的 flatpickr 交互）
 initFilterDatepickers(['auditStart', 'auditEnd']);
 
 // 探测 ONLYOFFICE 是否启用（后台静默，失败不影响主功能）

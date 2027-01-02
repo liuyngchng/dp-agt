@@ -730,7 +730,7 @@ export const sdkTracesStore = {
 };
 
 // ═══════════════════════════════════════════════════════════════
-// Export Jobs — 异步导出任务（task_logs → CSV）
+// Export Jobs — 异步导出任务（task_logs → SQLite db）
 // ═══════════════════════════════════════════════════════════════
 export const exportJobsStore = {
   create(job: ExportJob): void {

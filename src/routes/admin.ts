@@ -45,7 +45,7 @@ const log = getLogger();
  * 解析列表查询的时间范围（start/end 必须成对出现）。
  * 成功返回 { ok: true, startTs, endTs }（都为空时 startTs/endTs 为 null，表示不过滤）；
  * 失败返回 { ok: false, message }。
- * 区间语义：created_ts ∈ [startTs, endTs)，与导出 CSV 一致。
+ * 区间语义：created_ts ∈ [startTs, endTs)，与导出 SQLite db 一致。
  */
 function parseQueryRange(startRaw: unknown, endRaw: unknown):
   { ok: true; startTs: number | null; endTs: number | null } | { ok: false; message: string } {
@@ -3016,7 +3016,7 @@ export function createAdminRouter(cfg: Config): Router {
     log.info({ task_id, traceLen: exportTrace.length }, 'data_task_sdk_trace_exported');
   });
 
-  // ---- 异步导出 task_logs → CSV ----
+  // ---- 异步导出 task_logs → SQLite db ----
 
   // 创建导出任务：校验时间范围 → 入库 running → 立即返回 job_id，后台写文件
   router.post('/admin/data-tables/task_logs/export', (req: Request, res: Response) => {
@@ -3039,7 +3039,8 @@ export function createAdminRouter(cfg: Config): Router {
       return;
     }
 
-    const jobId = createExportJob({ startAt: start, endAt: end, startTs: v.startTs, endTs: v.endTs, format: 'csv' }, exportsDir);
+    const dbPath = join(cfg.sys.data_dir, 'app.db');
+    const jobId = createExportJob({ startAt: start, endAt: end, startTs: v.startTs, endTs: v.endTs, format: 'sqlite' }, exportsDir, dbPath);
     const cu = getCurrentUser(req);
     log.info({ by: cu?.uname, from_ip: clientIp(req), jobId, start, end, rows: v.count }, 'task_logs_export_created');
     res.json({ code: 0, data: { job_id: jobId, status: 'running', row_count: v.count } });
@@ -3086,8 +3087,8 @@ export function createAdminRouter(cfg: Config): Router {
       return;
     }
 
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(job.file_name || 'task_logs.csv')}"`);
+    res.setHeader('Content-Type', 'application/vnd.sqlite3');
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(job.file_name || 'task_logs.db')}"`);
     const st = statSync(job.file_path);
     res.setHeader('Content-Length', st.size);
 

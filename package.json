@@ -10,7 +10,8 @@
     "typecheck": "tsc",
     "build": "esbuild src/index.ts --bundle --platform=node --target=node22 --format=esm --packages=external --outfile=dist/index.js --minify",
     "build:runner": "esbuild src/runner/index.ts --bundle --platform=node --target=node22 --format=esm --packages=external --outfile=dist/runner.js --minify",
-    "build:all": "npm run build && npm run build:runner",
+    "build:worker": "esbuild src/services/task-export-worker.ts --bundle --platform=node --target=node22 --format=esm --packages=external --outfile=dist/task-export-worker.js --minify",
+    "build:all": "npm run build && npm run build:runner && npm run build:worker",
     "start": "node dist/index.js",
     "start:runner": "node dist/runner.js"
   },

@@ -62,7 +62,7 @@ export interface SdkTrace {
 }
 
 // ============================================================
-// 异步导出任务（task_logs → CSV）
+// 异步导出任务（task_logs → SQLite db）
 // ============================================================
 export type ExportJobStatus = 'running' | 'done' | 'failed';
 
@@ -70,7 +70,7 @@ export interface ExportJob {
   id: string;
   type: string;               // 固定 'task_logs'
   status: ExportJobStatus;
-  format: string;             // 固定 'csv'
+  format: string;             // 固定 'sqlite'
   start_at: string;           // 请求的起始本地时间（YYYY-MM-DD HH:MM:ss）
   end_at: string;             // 请求的结束本地时间（YYYY-MM-DD HH:MM:ss）
   start_ts: number;           // created_ts 过滤区间 [start_ts, end_ts)

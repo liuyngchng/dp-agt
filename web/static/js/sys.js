@@ -1,4 +1,4 @@
-// Module: sys.js — 系统管理 — 设置/修改密码/数据表/SDK Trace/CSV导出
+// Module: sys.js — 系统管理 — 设置/修改密码/数据表/SDK Trace/SQLite导出
 // ============================================================
 
 // ==== 系统设置 ====
@@ -247,7 +247,7 @@ function selectDataTable(tableId) {
         + '<button class="cfg-btn cfg-btn-danger-sm" style="padding:11px 28px;font-size:0.95rem;font-weight:600;border-radius:8px;" onclick="clearDataTable(\'' + escJs(tableId) + '\', \'' + escJs(t.label) + '\', ' + t.count + ')"><i class="fas fa-trash-alt"></i> 清空全表</button>'
         + '</div></div>';
 
-    // 选中 task_logs 时显示「异步导出 CSV」面板
+    // 选中 task_logs 时显示「异步导出 SQLite db」面板
     const exportPanel = document.getElementById('taskLogExportPanel');
     if (exportPanel) {
         if (tableId === 'task_logs') {
@@ -512,7 +512,7 @@ async function clearDataTable(tableId, label, count) {
     }
 }
 
-// ==== task_logs 异步导出 CSV ====
+// ==== task_logs 异步导出 SQLite db ====
 
 // 时间选择器：日历 + 时间，显示 YYYY-MM-DD HH:mm:ss（24 小时制），可手动输入，带「确定」按钮
 function initExportDatepickers() {
@@ -530,6 +530,24 @@ function initExportDatepickers() {
     window.flatpickr('#exportEnd', opts);
 }
 initExportDatepickers();
+
+// 快捷时间范围：今天 / 最近 24h / 最近 7 天（仅填充输入框，不自动提交）
+function exportQuickRange(kind) {
+    const startEl = document.getElementById('exportStart');
+    const endEl = document.getElementById('exportEnd');
+    if (!startEl || !endEl) return;
+    const end = new Date();
+    let start = new Date();
+    if (kind === 'today') {
+        start = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 0, 0, 0, 0);
+    } else if (kind === '24h') {
+        start = new Date(end.getTime() - 24 * 3600 * 1000);
+    } else if (kind === '7d') {
+        start = new Date(end.getTime() - 7 * 24 * 3600 * 1000);
+    }
+    startEl.value = fmtTs(start);
+    endEl.value = fmtTs(end);
+}
 
 function createTaskLogExport() {
     const startRaw = document.getElementById('exportStart').value;
@@ -562,7 +580,7 @@ function createTaskLogExport() {
         .then(res => res.json())
         .then(json => {
             if (json.code === 0) {
-                toast('导出任务已创建，正在后台生成 CSV', 'success');
+                toast('导出任务已创建，正在后台生成 SQLite db', 'success');
                 loadExportJobs();
             } else {
                 toast(json.message || '创建导出任务失败', 'error');
@@ -577,6 +595,13 @@ function createTaskLogExport() {
 async function loadExportJobs() {
     const box = document.getElementById('exportJobsList');
     if (!box) return;
+    // 「刷新任务状态」按钮转菊花 + 禁用，避免快速连点重复请求
+    const btn = document.getElementById('exportJobsRefreshBtn');
+    const btnOld = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 刷新中...';
+    }
     try {
         const res = await fetch(API + '/data-tables/task_logs/export/jobs?limit=20');
         const json = await res.json();
@@ -617,6 +642,11 @@ async function loadExportJobs() {
         box.innerHTML = html;
     } catch (err) {
         box.innerHTML = '<div style="color:#e53e3e;">加载导出任务失败: ' + escHtml(err.message) + '</div>';
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = btnOld;
+        }
     }
 }
 
