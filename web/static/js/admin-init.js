@@ -107,7 +107,7 @@ document.getElementById('memoryDbModal').addEventListener('click', function(e) {
 document.getElementById('cfgModal').addEventListener('click', function(e) { if (e.target === this) closeCfgModal(); });
 
 initNav();
-loadSysConfig();
+loadSysTitle();
 bindFileLabel('tarFileInput', 'tarFileName');
 bindFileLabel('csvFileInput', 'csvFileName');
 bindFileLabel('memoryFileInput', 'memoryFileName');

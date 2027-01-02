@@ -2,6 +2,20 @@
 // ============================================================
 
 // ==== 系统设置 ====
+// 仅加载页面标题（所有登录用户可用）：走公开 /api/info，避免普通用户请求 /admin/sys-config 被 403。
+async function loadSysTitle() {
+    try {
+        const res = await fetch('/api/info');
+        const json = await res.json();
+        const name = (json.data && json.data.sys_name) || 'AI 数字员工';
+        document.getElementById('pageTitle').textContent = name;
+        document.getElementById('sysNameHeader').textContent = name;
+    } catch (_) {
+        document.getElementById('pageTitle').textContent = 'AI 数字员工';
+        document.getElementById('sysNameHeader').textContent = 'AI 数字员工';
+    }
+}
+
 async function loadSysConfig() {
     try {
         const res = await fetch(API + '/sys-config');
@@ -15,10 +29,6 @@ async function loadSysConfig() {
             const taskMaxMs = parseInt(json.data.sys.task_max_duration_ms || '', 10);
             const taskMaxMin = Math.min(60, Math.max(10, Math.round(taskMaxMs / 60000)));
             document.getElementById('taskMaxDuration').value = Number.isFinite(taskMaxMs) ? String(taskMaxMin) : '30';
-            // 同步更新页面标题和 header
-            const title = sysName;
-            document.getElementById('pageTitle').textContent = title;
-            document.getElementById('sysNameHeader').textContent = title;
             const apiEnabled = json.data.api && json.data.api.auth_enabled;
             const hasToken = json.data.api && json.data.api.has_token;
             document.getElementById('apiAuthEnabled').checked = apiEnabled || false;
@@ -32,8 +42,8 @@ async function loadSysConfig() {
             document.getElementById('apiTokenRow').style.display = apiEnabled ? 'block' : 'none';
         }
     } catch (_) {
-        document.getElementById('pageTitle').textContent = 'AI 数字员工';
-        document.getElementById('sysNameHeader').textContent = 'AI 数字员工';
+        // 普通用户请求 /admin/sys-config 会被 403，这里静默跳过；
+        // 页面标题由 loadSysTitle() 负责，不受影响。
     }
 }
 

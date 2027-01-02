@@ -46,6 +46,9 @@ async function initNav() {
 
         // 预加载服务目录→功能名映射（所有登录用户均可访问 /admin/interfaces）
         refreshIfaceNameMap();
+
+        // 仅管理员加载系统设置表单（/admin/sys-config 受 adminOnlyMiddleware 保护）
+        if (_isAdmin) loadSysConfig();
     } catch (_) {}
 }
 
