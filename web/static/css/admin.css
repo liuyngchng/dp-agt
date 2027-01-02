@@ -872,6 +872,15 @@ td.val-cell {
     white-space: nowrap;
 }
 
+/* 任务状态列 — 固定宽度按「状态 + 错误灯泡」计算，翻页时有无灯泡布局不抖动 */
+.col-task-status {
+    width: 96px;
+    min-width: 96px;
+    max-width: 96px;
+    white-space: nowrap;
+}
+th.col-task-status { text-align: left; }
+
 /* 序号列 — 固定宽度，最多显示 4 位数 */
 .col-seq {
     width: 48px;
@@ -1650,4 +1659,27 @@ th.col-num { text-align: right; }
 }
 .monitor-control-bar strong {
     color: #2c3e50;
+}
+
+
+/* ==== 错误信息灯泡（状态列） ==== */
+.err-bulb {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    margin-left: 6px;
+    border-radius: 50%;
+    background: #fff8e1;
+    border: 1px solid #f0c040;
+    color: #f0a000;
+    font-size: 0.72rem;
+    cursor: pointer;
+    vertical-align: middle;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.err-bulb:hover {
+    transform: scale(1.12);
+    box-shadow: 0 0 0 3px rgba(240, 192, 64, 0.25);
 }

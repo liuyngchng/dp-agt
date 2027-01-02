@@ -326,6 +326,20 @@
                     </div>
                 </div>
 
+                <!-- 错误信息查看弹窗（过程跟踪状态列灯泡点击） -->
+                <div id="taskErrorModal" class="modal-overlay" onclick="if(event.target===this)closeTaskErrorModal()">
+                    <div class="modal-sm">
+                        <h3><i class="fas fa-lightbulb" style="color:#f0a000;"></i> 错误信息</h3>
+                        <div style="font-size:0.82rem;color:#888;margin:8px 0 12px;">
+                            Task ID: <code id="taskErrorTaskId" style="background:#f5f6fa;padding:1px 6px;border-radius:4px;">-</code>
+                        </div>
+                        <div id="taskErrorContent" style="background:#fff8e1;border:1px solid #f0c040;border-radius:8px;padding:12px 14px;color:#5c4a1f;font-size:0.85rem;line-height:1.6;white-space:pre-wrap;word-break:break-word;max-height:50vh;overflow-y:auto;"></div>
+                        <div class="modal-actions">
+                            <button type="button" class="cfg-btn cfg-btn-reset" onclick="closeTaskErrorModal()"><i class="fas fa-times"></i> 关闭</button>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- 重跑任务弹窗 -->
                 <div id="rerunModal" class="modal-overlay" onclick="if(event.target===this)closeRerunModal()">
                     <div class="modal-sm">

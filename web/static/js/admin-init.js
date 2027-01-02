@@ -12,6 +12,7 @@ const MODAL_STACK = [
     { id: 'memoryDbModal', close: closeMemoryDb },
     { id: 'newMemoryFileModal', close: closeNewMemoryFile },
     { id: 'taskModal', close: closeTaskModal },
+    { id: 'taskErrorModal', close: closeTaskErrorModal },
     { id: 'streamModal', close: closeStreamModal },
     { id: 'chatModal', close: closeChatModal },
     { id: 'traceModal', close: closeTraceModal },

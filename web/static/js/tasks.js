@@ -41,7 +41,7 @@ function renderTasksHeader() {
     const thead = document.getElementById('tasksThead');
     const showTitle = !!_tasksDisplayField;
     const titleTh = showTitle ? '<th class="col-title">任务标题</th>' : '';
-    thead.innerHTML = '<tr><th class="col-seq">序号</th>' + titleTh + '<th>服务路径</th><th>状态</th><th class="col-date">开始时间</th><th class="col-date">完成时间</th><th class="col-action-left">过程跟踪</th></tr>';
+    thead.innerHTML = '<tr><th class="col-seq">序号</th>' + titleTh + '<th>服务路径</th><th class="col-task-status">状态</th><th class="col-date">开始时间</th><th class="col-date">完成时间</th><th class="col-action-left">过程跟踪</th></tr>';
     return showTitle;
 }
 
@@ -87,13 +87,18 @@ function renderTasksPage(list) {
         const titleCell = showTitle
             ? `<td class="col-title"><span title="${escHtml(title)}" onclick="toggleRowDetail('${rid}')" style="cursor:pointer;color:#4b6cb7;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:4px;">${titleDisplay}</span></td>`
             : '';
+        const statusTip = t.error_message || '';
+        // 状态列：有 error_message 时在状态旁立一个黄色灯泡，点击查看错误信息；无则仅状态文本
+        const statusCell = statusTip
+            ? `<td class="col-task-status">${statusText(t.status)}<button type="button" class="err-bulb" onclick="event.stopPropagation();openTaskErrorModal('${escJs(t.task_id)}', '${escJs(statusTip)}')" title="查看错误信息"><i class="fas fa-lightbulb"></i></button></td>`
+            : `<td class="col-task-status">${statusText(t.status)}</td>`;
         // 扩展行：前面信息列合并；操作按钮各归各列——停止/重跑在「完成时间」列左对齐，工作目录在「过程跟踪」列
         const infoCols = showTitle ? 4 : 3;
         return `<tr class="main-row">
             <td class="col-seq">${no}</td>
             ${titleCell}
             <td title="${escHtml(ifacePathTip(t.path))}">${escHtml(t.path || '-')}</td>
-            <td>${statusText(t.status)}</td>
+            ${statusCell}
             <td class="col-date">${fmtTs(t.started_at)}</td>
             <td class="col-date">${fmtTs(t.finished_at)}</td>
             <td class="col-action-left">${viewBtn}</td>
@@ -131,6 +136,17 @@ async function viewTask(taskId) {
 
     document.getElementById('taskDetail').innerHTML = taskDetailHtml(t);
     document.getElementById('taskModal').classList.add('show');
+}
+
+// 打开错误信息弹窗：内容为 task_logs.error_message（状态列灯泡点击）
+function openTaskErrorModal(taskId, errMsg) {
+    document.getElementById('taskErrorTaskId').textContent = taskId || '-';
+    document.getElementById('taskErrorContent').textContent = errMsg || '(无错误信息)';
+    document.getElementById('taskErrorModal').classList.add('show');
+}
+
+function closeTaskErrorModal() {
+    document.getElementById('taskErrorModal').classList.remove('show');
 }
 
 async function stopTask(taskId, status) {
