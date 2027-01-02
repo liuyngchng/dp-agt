@@ -649,7 +649,13 @@ function showPromptConflict(file, serverContent, serverHash) {
         + '</div>'
         + '</div>';
     document.body.appendChild(wrap);
-    wrap.addEventListener('click', function(e) { if (e.target === wrap) wrap.remove(); });
+    // 遮罩点击关闭：仅当按下与抬起都在遮罩本身时关闭（与 admin-init.js 的 bindBackdropClose 逻辑一致），
+    // 避免在弹窗内容里按下、拖到外部抬起时被误关。
+    wrap.addEventListener('mousedown', function(e) { wrap._downOnBackdrop = (e.target === wrap); });
+    wrap.addEventListener('mouseup', function(e) {
+        if (e.target === wrap && wrap._downOnBackdrop) wrap.remove();
+        wrap._downOnBackdrop = false;
+    });
 }
 
 // 强制覆盖：以当前编辑框内容 + 服务端最新 hash 作为 base，跳过冲突校验

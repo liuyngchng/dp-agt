@@ -99,12 +99,36 @@ function toggleTaskDetail(section) {
 // ==============================
 // === Init（在所有模块加载完成后执行） ===
 // ==============================
-document.getElementById('auditDetailModal').addEventListener('click', function(e) { if (e.target === this) closeAuditDetail(); });
-document.getElementById('streamModal').addEventListener('click', function(e) { if (e.target === this) closeStreamModal(); });
-document.getElementById('chatModal').addEventListener('click', function(e) { if (e.target === this) closeChatModal(); });
-document.getElementById('memoryModal').addEventListener('click', function(e) { if (e.target === this) closeMemoryModal(); });
-document.getElementById('memoryDbModal').addEventListener('click', function(e) { if (e.target === this) closeMemoryDb(); });
-document.getElementById('cfgModal').addEventListener('click', function(e) { if (e.target === this) closeCfgModal(); });
+// 遮罩点击关闭：仅当「按下」与「抬起」都发生在遮罩本身（空白区域）时才关闭。
+// 只用 click 判断会误关：在弹窗内容里按下、拖到弹窗外抬起时，click 的 target
+// 是按下点与抬起点的最近公共祖先（恰好是遮罩本身），会误触发关闭。
+function bindBackdropClose(id, closeFn) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('mousedown', function(e) { el._downOnBackdrop = (e.target === el); });
+    el.addEventListener('mouseup', function(e) {
+        if (e.target === el && el._downOnBackdrop) closeFn();
+        el._downOnBackdrop = false;
+    });
+}
+
+[
+    ['cfgModal', closeCfgModal],
+    ['memoryModal', closeMemoryModal],
+    ['memoryDbModal', closeMemoryDb],
+    ['newMemoryFileModal', closeNewMemoryFile],
+    ['taskErrorModal', closeTaskErrorModal],
+    ['rerunModal', closeRerunModal],
+    ['streamModal', closeStreamModal],
+    ['chatModal', closeChatModal],
+    ['auditDetailModal', closeAuditDetail],
+    ['changePwdModal', closeChangePwd],
+    ['sessionFilesModal', closeSessionFiles],
+    ['sessionFilePreviewModal', closeSessionFilePreview],
+    ['promptPreviewModal', closePromptPreview],
+    ['newPromptFileModal', closeNewPromptFile],
+    ['promptHistoryModal', closePromptHistory],
+].forEach(function(p) { bindBackdropClose(p[0], p[1]); });
 
 initNav();
 loadSysTitle();

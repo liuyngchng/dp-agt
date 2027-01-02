@@ -178,7 +178,7 @@
                 </div>
 
                 <!-- 记忆文件编辑弹窗（预览 + 在线编辑，沿用提示词编辑交互） -->
-                <div id="memoryModal" class="modal-overlay" onclick="if(event.target===this)closeMemoryModal()">
+                <div id="memoryModal" class="modal-overlay">
                     <div class="modal-lg" style="display:flex;flex-direction:column;">
                         <h3 style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
                             <span id="memoryModalTitle" style="margin-right:auto;"><i class="fas fa-file-alt"></i></span>
@@ -199,7 +199,7 @@
                 </div>
 
                 <!-- 记忆库 .db 只读浏览弹窗（表选择 + 分页数据） -->
-                <div id="memoryDbModal" class="modal-overlay" onclick="if(event.target===this)closeMemoryDb()">
+                <div id="memoryDbModal" class="modal-overlay">
                     <div class="modal-lg" style="display:flex;flex-direction:column;">
                         <h3 style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
                             <span id="memoryDbTitle" style="margin-right:auto;"><i class="fas fa-database"></i></span>
@@ -327,7 +327,7 @@
                 </div>
 
                 <!-- 错误信息查看弹窗（过程跟踪状态列灯泡点击） -->
-                <div id="taskErrorModal" class="modal-overlay" onclick="if(event.target===this)closeTaskErrorModal()">
+                <div id="taskErrorModal" class="modal-overlay">
                     <div class="modal-sm">
                         <h3><i class="fas fa-lightbulb" style="color:#f0a000;"></i> 错误信息</h3>
                         <div style="font-size:0.82rem;color:#888;margin:8px 0 12px;">
@@ -341,7 +341,7 @@
                 </div>
 
                 <!-- 重跑任务弹窗 -->
-                <div id="rerunModal" class="modal-overlay" onclick="if(event.target===this)closeRerunModal()">
+                <div id="rerunModal" class="modal-overlay">
                     <div class="modal-sm">
                         <h3><i class="fas fa-redo"></i> 重跑任务</h3>
                         <div style="font-size:0.88rem;color:#555;margin:12px 0 18px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -483,7 +483,7 @@
                 </div>
 
                 <!-- 会话工作目录文件浏览弹窗 -->
-                <div id="sessionFilesModal" class="modal-overlay" onclick="if(event.target===this)closeSessionFiles()">
+                <div id="sessionFilesModal" class="modal-overlay">
                     <div class="modal-lg" style="display:flex;flex-direction:column;">
                         <h3 style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
                             <span id="sessionFilesTitle"><i class="fas fa-folder-open"></i> 工作目录文件</span>
@@ -495,7 +495,7 @@
                 </div>
 
                 <!-- 会话文件预览弹窗 -->
-                <div id="sessionFilePreviewModal" class="modal-overlay" onclick="if(event.target===this)closeSessionFilePreview()">
+                <div id="sessionFilePreviewModal" class="modal-overlay">
                     <div class="modal-lg" style="display:flex;flex-direction:column;">
                         <h3 style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
                             <span id="sessionFilePreviewTitle"><i class="fas fa-file-alt"></i> 文件预览</span>
@@ -731,7 +731,7 @@
             </div>
 
             <!-- 新建提示词模板弹窗 -->
-            <div id="newPromptFileModal" class="modal-overlay" onclick="if(event.target===this)closeNewPromptFile()">
+            <div id="newPromptFileModal" class="modal-overlay">
                 <div class="modal-sm">
                     <h3><i class="fas fa-plus"></i> 新建提示词模板</h3>
                     <div class="form-g">
@@ -747,7 +747,7 @@
             </div>
 
             <!-- 新建记忆文件弹窗（置于 section 外层，避免被 display:none 隐藏） -->
-            <div id="newMemoryFileModal" class="modal-overlay" onclick="if(event.target===this)closeNewMemoryFile()">
+            <div id="newMemoryFileModal" class="modal-overlay">
                 <div class="modal-sm">
                     <h3><i class="fas fa-plus"></i> 新建记忆文件</h3>
                     <div class="form-g">
@@ -763,7 +763,7 @@
             </div>
 
             <!-- 提示词模板预览弹窗（置于所有 section 外层，普通用户服务目录 tab 也可预览） -->
-            <div id="promptPreviewModal" class="modal-overlay" onclick="if(event.target===this)closePromptPreview()">
+            <div id="promptPreviewModal" class="modal-overlay">
                 <div class="modal-lg" style="display:flex;flex-direction:column;">
                     <h3 style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
                         <span id="promptPreviewTitle" style="margin-right:auto;"><i class="fas fa-file-code"></i></span>
@@ -789,7 +789,7 @@
             </div>
 
             <!-- 提示词历史版本弹窗 -->
-            <div id="promptHistoryModal" class="modal-overlay" onclick="if(event.target===this)closePromptHistory()">
+            <div id="promptHistoryModal" class="modal-overlay">
                 <div class="modal-lg" style="display:flex;flex-direction:column;">
                     <h3 style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
                         <span><i class="fas fa-history"></i> 提示词历史版本</span>
@@ -813,7 +813,7 @@
             </div>
 
             <!-- 修改密码弹窗 -->
-            <div id="changePwdModal" class="modal-overlay" onclick="if(event.target===this)closeChangePwd()">
+            <div id="changePwdModal" class="modal-overlay">
                 <div class="modal-sm">
                     <h3><i class="fas fa-key"></i> 修改密码</h3>
                     <div class="pwd-modal-error" id="changePwdError" style="display:none;"></div>
