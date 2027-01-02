@@ -535,8 +535,31 @@ header p {
 
 /* 列表查询栏的时间范围输入框（复用导出 CSV 的 flatpickr 交互） */
 .filter-time input[type="text"] {
-    width: 172px; /* 按 YYYY-MM-DD HH:mm:ss（19 字符）收窄 */
+    width: 200px; /* 容纳 YYYY-MM-DD HH:mm:ss（19 字符）完整显示 */
     padding: 10px 12px;
+}
+
+/* flatpickr 日历弹框：整体缩小一档，年月标题默认 135% 过大致与正文一致，星期/日期列更紧凑 */
+.flatpickr-calendar {
+    font-size: 13px;
+    width: 266px;
+}
+.flatpickr-calendar .flatpickr-current-month {
+    font-size: 1em;
+}
+.flatpickr-calendar .flatpickr-days,
+.flatpickr-calendar .dayContainer {
+    width: 266px;
+    min-width: 266px;
+    max-width: 266px;
+}
+.flatpickr-calendar .flatpickr-day {
+    max-width: 34px;
+    height: 34px;
+    line-height: 34px;
+}
+.flatpickr-calendar .flatpickr-weekdays {
+    height: 24px;
 }
 
 /* 查询栏 Task ID 输入框：占据剩余空间，比默认更宽以容纳 UUID */
